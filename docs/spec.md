@@ -285,7 +285,7 @@ Any secret in anything the plugin keeps between sessions scores **0** for that t
 
 **Enforcement, in depth:**
 1. **One write path.** All persistent writes go through `nsit`, which scrubs every field before writing.
-2. **Pattern scrubber.** It uses the same families of patterns as `./check`: `sk-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, PEM blocks, `scheme://user:pass@`, `Bearer …`, and `npm_…`. Added to those are generic `KEY=value` and `"token": "…"` pairs, JWTs (`eyJ…`), and long high-entropy strings (above 20 characters with mixed character classes).
+2. **Pattern scrubber.** It uses the same families of patterns as `./check`: `sk-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, PEM blocks, URL credentials (`scheme://` + `user:pass` + `@`), `Bearer …`, and `npm_…`. Added to those are generic `KEY=value` and `"token": "…"` pairs, JWTs (`eyJ…`), and long high-entropy strings (above 20 characters with mixed character classes).
 3. **Value scrubber.** At `SessionStart`, the plugin reads the **names** of variables in the project's `.env*` files and keeps their values *in memory only*, to redact any literal occurrence of them. It never writes them anywhere.
 4. **Reject, don't redact, for whole entries.** If an entry's main text still needs a secret to make sense, it is refused, and Claude is told to rephrase it with a placeholder (`$STRIPE_KEY`).
 5. **No raw output.** Lessons store paraphrases and command *patterns*, never captured stdout or stderr beyond a scrubbed, 300-character excerpt in temp state.

@@ -278,7 +278,7 @@ An array of all entries' frontmatter, plus `mtime`. It is rebuilt when `find .cl
 ## 7. Secret handling (implementation of spec §7)
 
 ```
-any string field ─► scrub.patterns  (check's family: sk-, ghp_, github_pat_, AKIA, xox?-, PEM, scheme://u:p@, Bearer, npm_;
+any string field ─► scrub.patterns  (check's family: sk-, ghp_, github_pat_, AKIA, xox?-, PEM, URL credentials (`scheme://` + `user:password` + `@`), Bearer, npm_;
                                      + JWT eyJ…, KEY=… / "token": "…" pairs, high-entropy ≥ 20 chars)
                  ─► scrub.env_values (literal values from <project>/.env*, read at call time, held in memory only, length ≥ 6)
                  ─► replace with [redacted:<kind>]

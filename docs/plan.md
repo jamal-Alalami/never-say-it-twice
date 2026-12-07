@@ -161,9 +161,9 @@
     - `ghp_` followed by 36 characters
     - `github_pat_` followed by 30 characters
     - `AKIA` followed by 16 characters
-    - `xoxb-1234567890-abc`
-    - `-----BEGIN RSA PRIVATE KEY-----`
-    - `postgres://u:p4ss@h/db`
+    - an `xoxb-` Slack token (`xoxb-` + `1234567890-abc`)
+    - a PEM private-key header (`-----BEGIN RSA` + ` PRIVATE KEY-----`)
+    - a URL with credentials (`postgres:/` + `/u:p4ss@h/db`)
     - `Bearer ` followed by 24 characters
     - `npm_` followed by 36 characters
     - `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc`

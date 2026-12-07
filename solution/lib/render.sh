@@ -24,6 +24,7 @@ render_rules() {
   mkdir -p "$dir"
   printf '%s' "$live" | jq -c '.[]' | while IFS= read -r e; do
     id="$(printf '%s' "$e" | jq -r .id)"
+    case "$id" in [DRLF]-[0-9][0-9][0-9]) ;; *) continue ;; esac # never a path
     printf '%s' "$e" | jq -r '
       def expiry: .expires // {} | if (.kind // "manual") == "manual" then ""
         else " Expires: \(.kind | sub("^until_"; "until ") | gsub("_"; " ")) \(.date // .branch // .path // .pattern // "")." end;

@@ -286,13 +286,16 @@ store_index() {
       echo '[]' >"$idx.tmp.$$"
     else
       # One jq for all files: frontmatter between the first two "---" lines,
-      # the body after. A file that doesn't parse is left out.
+      # the body after. A file that doesn't parse is left out, and so is one
+      # whose id is not D/R/L/F-NNN or not the id its file name starts with:
+      # ids become file names when rendered, and a cloned repo ships these.
       find "$mem" -name '[DRLF]-*.md' -type f -print0 | xargs -0 jq -nR -c '
         reduce inputs as $l ({}; .[input_filename] += [$l])
-        | [.[] | . as $ls
+        | [to_entries[] | (.key | sub(".*/"; "")[0:5]) as $fid | .value as $ls
            | ([range(1; $ls | length) | select($ls[.] == "---")][0]) as $b
            | select($ls[0] == "---" and $b != null)
-           | try (($ls[1:$b] | join("\n") | fromjson) + {text: ($ls[$b + 1:] | join("\n"))}) catch empty]
+           | try (($ls[1:$b] | join("\n") | fromjson) + {text: ($ls[$b + 1:] | join("\n"))}) catch empty
+           | select((.id | type) == "string" and (.id | test("^[DRLF]-[0-9]{3}$")) and .id == $fid)]
         | sort_by(.id)' >"$idx.tmp.$$"
     fi
     mv "$idx.tmp.$$" "$idx"

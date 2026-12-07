@@ -26,5 +26,8 @@ case "${1:-}" in
   recall) shift; nsit_recall "$@" ;;
   forget) shift; nsit_forget "$@" ;;
   history) shift; nsit_history "$@" ;;
+  supersede) shift; nsit_supersede "$@" ;;
+  keep) shift; nsit_keep "$@" ;;
+  tidy) nsit_tidy ;;
   *) usage; exit 2 ;;
 esac

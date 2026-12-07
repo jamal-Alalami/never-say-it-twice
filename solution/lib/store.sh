@@ -59,6 +59,33 @@ _NSIT_VALIDATE='
     then "expires.kind must be manual, until_date, until_branch_merged, until_file_exists, until_file_gone or until_commit_matches"
   else empty end'
 
+# Shared jq definitions: word-set similarity and scope overlap.
+_NSIT_JQ_DEFS='
+  def _words: ascii_downcase | [scan("[a-z0-9]+")]
+    | map(select(IN("the","a","an","to","of","in","for","and","or","is","be","we","use","not","never","always","do","dont") | not))
+    | unique;
+  def similarity($a; $b): ($a | _words) as $x | ($b | _words) as $y
+    | (($x + $y) | unique | length) as $u
+    | if $u == 0 then 0 else ([$x[] | select(IN($y[]))] | length) / $u end;
+  def _sc: [(.paths // []), (.commands // []), (.topics // [])];
+  def scope_overlap($a; $b): ($a // {} | _sc) as $x | ($b // {} | _sc) as $y
+    | (($x | add | length) == 0 and ($y | add | length) == 0)
+      or any(range(0; 3); . as $i | any($x[$i][]; . as $v | $y[$i] | index([$v]) != null));'
+
+# similarity A B : Jaccard of the two texts' word sets (stop-words removed).
+similarity() { jq -n --arg a "$1" --arg b "$2" "$_NSIT_JQ_DEFS"' similarity($a; $b)'; }
+
+# _store_compare NEW_JSON : {supersede: [ids], duplicate: id|null, candidates: [...]}
+_store_compare() {
+  store_list live | jq -c --argjson n "$1" "$_NSIT_JQ_DEFS"'
+    . as $live
+    | [$live[] | select($n.subject != null and .subject == $n.subject and scope_overlap(.scope; $n.scope)) | .id] as $sup
+    | [$live[] | {id, text, similarity: similarity(.text; $n.text)}] as $sims
+    | {supersede: $sup,
+       duplicate: (if $sup == [] then ([$sims[] | select(.similarity >= 0.6)] | max_by(.similarity) | .id?) else null end),
+       candidates: (if $sup == [] then [$sims[] | select(.similarity >= 0.3 and .similarity < 0.6)] else [] end)}'
+}
+
 # _store_write_new JSON : picks the id and writes the file (run under the lock).
 _store_write_new() {
   local json="$1" kind id text file
@@ -74,7 +101,7 @@ _store_write_new() {
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
 # Exits 0, 2 (invalid) or 3 (refused: a secret).
 store_add() {
-  local in json err paths res id file root commit author
+  local in json err paths res id file root commit author cmp dup old
   in="$(cat)"
   printf '%s' "$in" | jq -e 'type == "object"' >/dev/null 2>&1 || { echo "nsit: the entry must be a JSON object" >&2; return 2; }
   json="$(printf '%s' "$in" | scrub_json)" || return 2
@@ -98,6 +125,12 @@ store_add() {
            violations: 0, enforce: (.enforce // "remind"), superseded_by: null}
       | .scope = ((.scope // {}) + {path_re: $re})')"
   mkdir -p "$(_nsit_mem)"
+  cmp="$(_store_compare "$json")" && [ -n "$cmp" ] || { echo "nsit: could not compare with existing entries" >&2; return 1; }
+  dup="$(printf '%s' "$cmp" | jq -r '.duplicate // empty')"
+  if [ -n "$dup" ]; then
+    jq -nc --arg id "$dup" '{id: $id, status: "duplicate", superseded: [], candidates: []}'
+    return 0
+  fi
   res="$(with_lock _store_write_new "$json")" || return $?
   id="${res%%	*}"; file="${res#*	}"
   if ! scrub_audit "$file" >/dev/null; then
@@ -107,8 +140,44 @@ store_add() {
     return 3
   fi
   history_append add "$id" "$(printf '%s' "$json" | jq -r '.text | split("\n")[0] | .[0:80]')"
+  for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do _store_supersede "$old" "$id"; done
   store_index >/dev/null
-  jq -nc --arg id "$id" '{id: $id, status: "live", superseded: [], candidates: []}'
+  printf '%s' "$cmp" | jq -c --arg id "$id" '{id: $id, status: "live", superseded: .supersede, candidates: .candidates}'
+}
+
+_store_supersede() {
+  store_set "$1" ".status = \"superseded\" | .superseded_by = \"$2\"" supersede "by $2"
+}
+
+# nsit supersede OLD NEW
+nsit_supersede() {
+  _store_file "${1:-}" >/dev/null && _store_file "${2:-}" >/dev/null || { echo "nsit: usage: nsit supersede OLD NEW (both must exist)" >&2; return 4; }
+  _store_supersede "$1" "$2" && echo "$1 superseded by $2"
+}
+
+# nsit keep A B : the pair is intended; tidy stops suggesting it.
+nsit_keep() {
+  _store_file "${1:-}" >/dev/null && _store_file "${2:-}" >/dev/null || { echo "nsit: usage: nsit keep A B (both must exist)" >&2; return 4; }
+  history_append keep "$1" "$2" && echo "keeping $1 and $2"
+}
+
+# nsit tidy : {duplicates, contradictions, stale, unused, no_check}
+nsit_tidy() {
+  local h keeps
+  h="$(nsit_store)/history.jsonl"
+  keeps='[]'
+  [ -f "$h" ] && keeps="$(jq -s -c 'map(select(.ev == "keep") | [.id, .detail] | sort)' "$h")"
+  store_list live | jq -c --argjson keeps "$keeps" "$_NSIT_JQ_DEFS"'
+    . as $l
+    | [range(0; length) as $i | range($i + 1; length) as $j | [$l[$i], $l[$j]]] as $pairs
+    | {duplicates: [$pairs[] | {a: .[0].id, b: .[1].id, similarity: similarity(.[0].text; .[1].text)}
+                    | select(.similarity >= 0.3)
+                    | select(([.a, .b] | sort) as $p | any($keeps[]; . == $p) | not)],
+       contradictions: [$pairs[] | select(.[0].subject != null and .[0].subject == .[1].subject)
+                        | {a: .[0].id, b: .[1].id, subject: .[0].subject}],
+       stale: [],
+       unused: [$l[] | select(.last_used == null and ((.at | fromdateiso8601) < (now - 30 * 86400))) | {id, text}],
+       no_check: [$l[] | select(.kind == "rule" and .check == null) | {id, text}]}'
 }
 
 # store_get ID : the entry as JSON (frontmatter plus text), exit 4 if unknown.

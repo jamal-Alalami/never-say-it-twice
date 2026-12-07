@@ -10,21 +10,25 @@ CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ENABLE_CLAUDEAI_MCP_SERVERS=false \
   --allowedTools "Bash(false)" "Bash(echo:*)" "<prompt: run false, then echo \$NSIT_PROBE>"
 ```
 
-## Result: partly blocked
+## Result
 
-The CLI could not sign in ("OAuth session expired and could not be refreshed"). So no model turn ran and no tool was called. `SessionStart` and `UserPromptSubmit` still fired, because they run before the sign-in check.
+On the first run the CLI could not sign in ("OAuth session expired"). Only `SessionStart` and `UserPromptSubmit` fired, which was enough for A4. After the person signed in again, two more runs covered A1 and A2.
 
 | | Assumption | Status | Evidence |
 |---|---|---|---|
-| A1 | A failing Bash call fires `PostToolUseFailure`, with `error` containing `Exit code 1` | **not verified** (no tool call ran) | none |
-| A2 | `CLAUDE_ENV_FILE` exports from `SessionStart` reach later Bash calls | **half verified** | `CLAUDE_ENV_FILE` was set to `~/.claude/session-env/<session_id>/sessionstart-hook-0.sh`, and the file held `export NSIT_PROBE=ok` afterwards. Whether Bash sources it was not seen. |
+| A1 | A failing Bash call fires `PostToolUseFailure`, with `error` containing `Exit code 1` | **verified** | `false` gave `PostToolUseFailure` with `"error": "Exit code 1"`, `"is_interrupt": false`, `"duration_ms"`, plus `tool_name`, `tool_input.command` and `tool_use_id`. No `PostToolUse` fired for it. |
+| A2 | `CLAUDE_ENV_FILE` exports from `SessionStart` reach later Bash calls | **verified** | `printenv NSIT_PROBE` printed `ok`. The env file is `~/.claude/session-env/<session_id>/sessionstart-hook-0.sh`. |
 | A4 | The `UserPromptSubmit` `prompt` field holds the typed `/plugin:allow R-001` text, not the expanded command body | **verified** (in `-p` mode) | `"prompt": "/spike:allow R-001"` |
 
 Other facts seen:
+- A successful Bash call's `PostToolUse.tool_response` is `{stdout, stderr, interrupted, isImage, noOutputExpected}`. It has **no exit-code field**, so a failure can't be read from `PostToolUse`.
+- Hook inputs also carry `prompt_id`, `permission_mode`, `effort` and `scratchpad_dir`.
 - `SessionStart` input keys: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `source` (`"startup"`).
-- `UserPromptSubmit` input keys: `cwd`, `hook_event_name`, `permission_mode`, `prompt`, `prompt_id`, `session_id`, `transcript_path`.
+- Claude Code's permission layer refuses a Bash command holding a shell variable (`echo $NSIT_PROBE`): "A variable in this command can't be checked before it runs." Skills and commands must not tell Claude to run `nsit` with `$VARS` in the command line.
 
 ## What this means for the plan
 
+- **A1:** Task 10 detects failures from `PostToolUseFailure.error` only. `PostToolUse` carries no exit code to fall back on.
+- **A2:** `NSIT_PROJECT`, `NSIT_SESSION` and `NSIT_DATA` reach Claude's Bash calls, so `nsit add` records the session id.
 - **A4:** no change. Task 9 matches `\ballow (D|R|L|F)-[0-9]{3}\b`, which matches `/nsit:allow R-001`.
-- **A1 and A2:** to re-run once `claude` can sign in again. Until then, Task 10 reads both `PostToolUseFailure.error` and the exit code in `PostToolUse.tool_response` (the plan's fallback), so it works whichever event fires. Nothing in nsit depends on A2 alone: every hook gets `session_id` and `cwd` on stdin, and `nsit add` falls back to git and `pwd` for the root.
+- **Task 11:** skill and command text pass entry JSON on stdin (`nsit add <<'EOF' … EOF`), with no `$VAR` in the command.

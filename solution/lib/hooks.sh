@@ -28,7 +28,7 @@ hook_session_start() {
   ctx="$(store_list | jq -r --argjson c "$check" --arg sid "$sid" --arg src "$src" --argjson budget "$budget" '
     def one: split("\n") | join(" ");
     ([.[] | select(.status == "live")] | length) as $n
-    | ["nsit project memory: \($n) live entries."]
+    | ["nsit project memory: \($n) live entries. Project-wide ones are in CLAUDE.md and scoped ones are shown when they apply, so ordinary work needs no lookup."]
       + [$c.retired[] | "Retired: \(.id) \"\(.text | one)\" (condition met)."]
       + [$c.stale[] | "Stale: \(.id) refers to \(.missing | join(", ")), which no longer exists; propose an update or nsit forget."]
       + (if $src == "compact" and $sid != "" then
@@ -234,7 +234,7 @@ hook_post_tool() {
       _pending_set "$sdir" "$(jq -nc --arg a "$(printf '%s' "$res" | jq -r .hit.seg)" --arg b "$(printf '%s' "$first" | scrub_text)" \
         '".lesson = 1 | .nudged = 0 | .fix = " + ({failed: $a, fixed: $b} | tojson)' -r)"
       ctx="$(printf '%s' "$res" | jq -r --arg cur "$(printf '%s' "$H_SUBJ" | scrub_text)" '
-        "Earlier `\(.hit.subject)` failed (\(.hit.error_head | .[0:120] | split("\n") | join(" "))); `\($cur)` succeeded. If this is worth keeping, record it as a lesson with nsit add ({\"kind\":\"lesson\", ...} on stdin; see the remember skill)."')"
+        "Earlier `\(.hit.subject)` failed (\(.hit.error_head | .[0:120] | split("\n") | join(" "))); `\($cur)` succeeded. If this is worth keeping, ask the person, then record it with nsit add --kind lesson --text ... --why ... (see the remember skill)."')"
     fi
   fi
   if printf '%s\n' "$segs" | grep -qE '^git (merge|pull|rebase|checkout|switch|commit)( |$)' && [ -d "$(nsit_store)/memory" ]; then

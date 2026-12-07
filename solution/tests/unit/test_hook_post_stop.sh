@@ -31,7 +31,7 @@ test_fail_then_fix_hint() {
   local c
   c="$(_ok "pnpm test --filter api" | _ctx)"
   assert_contains "$c" "Earlier \`npm test\` failed (Exit code 1: use pnpm); \`pnpm test --filter api\` succeeded."
-  assert_contains "$c" '"kind":"lesson"'
+  assert_contains "$c" 'nsit add --kind lesson'
   assert_eq "$(_pending .lesson)" "1"
   assert_eq "$(_ok "pnpm test --filter web")" "" "hinted once per failure"
 }

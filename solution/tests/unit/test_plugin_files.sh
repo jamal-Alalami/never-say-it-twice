@@ -21,23 +21,19 @@ test_plugin_validates() {
   assert_not_contains "$out" "rror" "no errors"
 }
 
-# Break caught: the skill teaches Claude JSON that nsit rejects, or a
-# secret in the example gets stored.
-test_skill_examples_are_valid_add_input() {
+# Break caught: the skill teaches Claude an nsit add command that nsit
+# rejects, or a secret in an example gets stored.
+test_skill_examples_are_valid_add_commands() {
   t_project
   local ex="$SOLUTION/skills/remember/references/examples.md" n=0 block rc
   assert_file "$ex"
   while IFS= read -r -d $'\x1e' block; do
-    [ -n "$block" ] || continue
+    case "$block" in "nsit add "*) ;; *) continue ;; esac
     n=$((n + 1))
     rc=0
-    printf '%s' "$block" | nsit add >/dev/null 2>&1 || rc=$?
-    case "$rc" in
-      0) ;;
-      3) assert_contains "$block" "sk-" "only the secret example may be refused (block $n)" ;;
-      *) _t_fail "example $n: nsit add exited $rc: $block" ;;
-    esac
-  done < <(awk '/^```json$/{on=1; next} /^```$/{if (on) printf "\x1e"; on=0; next} on' "$ex")
-  [ "$n" -ge 6 ] || _t_fail "expected at least 6 json examples, found $n"
+    ( PATH="$SOLUTION/bin:$PATH"; eval "$block" ) </dev/null >/dev/null 2>&1 || rc=$?
+    [ "$rc" = 0 ] || _t_fail "example $n: exited $rc: $block"
+  done < <(awk '/^```bash$/{on=1; next} /^```$/{if (on) printf "\x1e"; on=0; next} on' "$ex")
+  [ "$n" -ge 6 ] || _t_fail "expected at least 6 nsit add examples, found $n"
   nsit audit >/dev/null || _t_fail "audit found a secret after adding the examples"
 }

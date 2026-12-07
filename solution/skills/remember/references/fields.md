@@ -1,6 +1,6 @@
 # nsit entry fields
 
-These are the fields of the JSON passed to `nsit add` on stdin. Only `kind` and `text` are required. nsit fills in `id`, `status`, `at`, `commit`, `session`, `author`, `violations` and `superseded_by` itself.
+These are the fields of an nsit entry. Pass them to `nsit add` as flags (below). Only `kind` and `text` are required. nsit fills in `id`, `status`, `at`, `commit`, `session`, `author`, `violations` and `superseded_by` itself.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -20,11 +20,25 @@ These are the fields of the JSON passed to `nsit add` on stdin. Only `kind` and 
 
 An entry with no `paths`, `commands` or `topics` is project-wide. It goes in the `CLAUDE.md` block that nsit manages.
 
+## Flags
+
+| Flag | Sets |
+|---|---|
+| `--kind K`, `--text T`, `--why W`, `--subject S`, `--said-by U`, `--enforce E` | the field of the same name |
+| `--path GLOB`, `--command RE`, `--topic WORD` | `scope.paths`, `scope.commands`, `scope.topics` (repeatable) |
+| `--anchor A` | `anchors` (repeatable) |
+| `--check-tool T`, `--check-path GLOB` | `check.tools`, `check.paths` (repeatable) |
+| `--check-pattern RE`, `--alternative A` | `check.pattern`, `check.alternative` |
+| `--block-after N` | the threshold for `--enforce block_after` |
+| `--until-merged B` (then `--into MAIN` if needed), `--until-date D`, `--until-exists P`, `--until-gone P`, `--until-commit RE` | `expires` |
+
+`nsit add` with no flags reads the same fields as one JSON object on stdin, for scripts.
+
 ## Expiry: phrase → kind
 
 | The person says | `expires` |
 |---|---|
-| "until the redesign branch is merged" | `{"kind": "until_branch_merged", "branch": "redesign"}`. Add `"into": "main"` if the target isn't the default branch. |
+| "until the redesign branch is merged" | `--until-merged redesign` → `{"kind": "until_branch_merged", "branch": "redesign"}`. Add `--into main` after it if the target isn't the default branch. |
 | "until Friday", "until 1 March" | `{"kind": "until_date", "date": "2026-12-11"}` (YYYY-MM-DD; the rule ends on that day). |
 | "until we add an eslint config", "once X exists" | `{"kind": "until_file_exists", "path": ".eslintrc.json"}` |
 | "while the legacy folder is still there" | `{"kind": "until_file_gone", "path": "legacy"}` |

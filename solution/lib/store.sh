@@ -98,6 +98,39 @@ _store_write_new() {
   printf '%s\t%s\n' "$id" "$file"
 }
 
+# nsit_add_args ARGS... : the entry JSON for `nsit add --flag value ...`.
+# A brace-free form: Claude Code refuses JSON in a command line. Repeatable:
+# --path --command --topic --anchor --check-tool --check-path.
+nsit_add_args() {
+  local j='{}' flag val key
+  while [ $# -gt 0 ]; do
+    flag="$1"
+    [ $# -ge 2 ] || { echo "nsit: $flag needs a value" >&2; return 2; }
+    val="$2"; shift 2
+    case "$flag" in
+      --kind | --text | --why | --subject | --enforce)
+        key="${flag#--}"; j="$(printf '%s' "$j" | jq -c --arg k "$key" --arg v "$val" '.[$k] = $v')" ;;
+      --said-by) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.said_by = $v')" ;;
+      --block-after) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.block_after = ($v | tonumber? // $v)')" ;;
+      --path | --command | --topic)
+        key="${flag#--}s"; j="$(printf '%s' "$j" | jq -c --arg k "$key" --arg v "$val" '.scope[$k] += [$v]')" ;;
+      --anchor) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.anchors += [$v]')" ;;
+      --check-tool) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.tools += [$v]')" ;;
+      --check-path) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.paths += [$v]')" ;;
+      --check-pattern) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.pattern = $v')" ;;
+      --alternative) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.alternative = $v')" ;;
+      --until-merged) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_branch_merged", branch: $v}')" ;;
+      --into) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires.into = $v')" ;;
+      --until-date) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_date", date: $v}')" ;;
+      --until-exists) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_file_exists", path: $v}')" ;;
+      --until-gone) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_file_gone", path: $v}')" ;;
+      --until-commit) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_commit_matches", pattern: $v}')" ;;
+      *) echo "nsit: unknown option $flag" >&2; return 2 ;;
+    esac
+  done
+  printf '%s\n' "$j"
+}
+
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
 # Exits 0, 2 (invalid) or 3 (refused: a secret).
 store_add() {

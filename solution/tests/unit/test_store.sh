@@ -142,3 +142,36 @@ test_recall_and_forget() {
   assert_contains "$(cat .claude/nsit/history.jsonl)" '"retire"'
   assert_exit 4 nsit forget R-999
 }
+
+# Break caught (Task 12 finding): Claude Code's permission layer refuses
+# JSON in a command line ("brace with quote character"), so Claude needs a
+# brace-free way to add an entry.
+test_add_with_flags() {
+  t_project
+  nsit add --kind rule --subject migrations --text 'Never edit a shipped migration; say "add one".' \
+    --why "replayed in prod" --path 'migrations/**' --check-tool Edit --check-tool MultiEdit \
+    --check-path 'migrations/**' --alternative "a new migration" --enforce block \
+    --until-merged redesign --anchor migrations >/dev/null
+  local m
+  m="$(nsit recall --json | jq -c '.[0]')"
+  assert_eq "$(printf '%s' "$m" | jq -r .text)" 'Never edit a shipped migration; say "add one".' "text"
+  assert_eq "$(printf '%s' "$m" | jq -c '[.kind, .subject, .why, .enforce]')" '["rule","migrations","replayed in prod","block"]'
+  assert_eq "$(printf '%s' "$m" | jq -c '.scope.paths')" '["migrations/**"]' "paths"
+  assert_eq "$(printf '%s' "$m" | jq -c '.check | [.tools, .paths, .alternative]')" '[["Edit","MultiEdit"],["migrations/**"],"a new migration"]' "check"
+  assert_eq "$(printf '%s' "$m" | jq -c '.expires')" '{"kind":"until_branch_merged","branch":"redesign"}' "expires"
+  assert_eq "$(printf '%s' "$m" | jq -c '.anchors')" '["migrations"]' "anchors"
+}
+
+test_add_flags_reject_unknown() {
+  t_project
+  assert_exit 2 nsit add --kind rule --text a --bogus x
+  assert_exit 2 nsit add --kind rule --text
+}
+
+test_add_flags_commands_topics_and_dates() {
+  t_project
+  nsit add --kind fact --text "Deploy with make deploy" --command '^make deploy' --topic deploy --topic release \
+    --until-date 2999-01-01 --said-by claude >/dev/null
+  assert_eq "$(nsit recall --json | jq -c '.[0] | [.scope.commands, .scope.topics, .expires, .said_by]')" \
+    '[["^make deploy"],["deploy","release"],{"kind":"until_date","date":"2999-01-01"},"claude"]'
+}

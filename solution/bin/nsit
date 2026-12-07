@@ -21,7 +21,14 @@ nsit_hook() {
 case "${1:-}" in
   hook) shift; nsit_hook "$@" ;;
   audit) nsit_audit ;;
-  add) store_add ;;
+  add)
+    shift
+    if [ $# -gt 0 ]; then
+      _j="$(nsit_add_args "$@")" || exit 2
+      printf '%s' "$_j" | store_add
+    else
+      store_add
+    fi ;;
   recall) shift; nsit_recall "$@" ;;
   forget) shift; nsit_forget "$@" ;;
   history) shift; nsit_history "$@" ;;

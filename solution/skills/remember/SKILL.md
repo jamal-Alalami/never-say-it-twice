@@ -51,13 +51,13 @@ Search `CLAUDE.md` and `.claude/rules/` (outside `.claude/rules/nsit/`) for the 
 
 ## 5. Record it
 
-Pass the entry as JSON on stdin, using a quoted heredoc. Never put `$VARIABLES` in the command line: Claude Code's permission check refuses commands it can't read ahead of time.
+Run `nsit add` with flags, one per field. Never put JSON or `$VARIABLES` in the command: Claude Code's permission check refuses both. Quote each value with single quotes (inside one, write `'\''` for a `'`).
 
 ```bash
-nsit add <<'EOF'
-{"kind": "rule", "subject": "package-manager", "text": "Use pnpm, never npm.", "why": "npm breaks the workspace lockfile", "check": {"tools": ["Bash"], "pattern": "^npm( |$)", "alternative": "pnpm"}, "enforce": "block_after"}
-EOF
+nsit add --kind rule --subject package-manager --text 'Use pnpm, never npm.' --why 'npm breaks the workspace lockfile' --check-tool Bash --check-pattern '^npm( |$)' --alternative pnpm --enforce block_after
 ```
+
+`references/fields.md` lists every flag. `--path`, `--command`, `--topic`, `--anchor`, `--check-tool` and `--check-path` can be repeated.
 
 Read the JSON it prints:
 - `"status": "duplicate"`: the entry already exists. Say so.

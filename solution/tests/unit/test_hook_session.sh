@@ -25,6 +25,7 @@ test_session_start_reports_retired_and_stale() {
   assert_contains "$(printf '%s' "$out" | _ctx)" 'Retired: R-001 "Freeze deploys"' "retired"
   assert_contains "$(printf '%s' "$out" | _ctx)" "Stale: R-002 refers to config/app.yml" "stale"
   assert_contains "$(printf '%s' "$out" | _ctx)" "nsit project memory: 0 live entries." "count"
+  assert_contains "$(printf '%s' "$out" | _ctx)" "shown when they apply" "says lookups are not needed"
 }
 
 # Break caught: later Bash calls (nsit add) don't know their session, so

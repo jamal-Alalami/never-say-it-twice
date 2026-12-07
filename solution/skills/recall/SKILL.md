@@ -1,11 +1,11 @@
 ---
 name: recall
-description: This skill should be used when the person asks "what did we decide about", "why do we", "is there a rule for", "what's the convention for", "which X do we use", "should I use X or Y", "how do we usually…", or before choosing between project tools, libraries or approaches that an earlier decision may cover. It looks up the project's recorded decisions with nsit recall and quotes who decided, when and why.
+description: This skill should be used when the person asks "what did we decide about", "why do we", "is there a rule for", "what's the convention for", "which X do we use", "should I use X or Y", "how do we usually…", or before picking a library, tool or package manager that the person didn't name. It looks up the project's recorded decisions with nsit recall and quotes who decided, when and why. Not for ordinary edits: project-wide decisions are already in CLAUDE.md, and scoped ones arrive on their own when they apply.
 ---
 
 # Recall project decisions
 
-Look up what the project already decided before answering, or before picking a tool, library or approach.
+Look up what the project already decided before answering, or before picking a library or tool the person did not name. Skip it for ordinary edits; nsit brings relevant rules in by itself.
 
 1. Run `nsit recall <keywords>` with two or three words from the question, for example `nsit recall validation library`. Run plain `nsit recall` to list every live entry. Never put `$VARIABLES` in the command.
 2. Each line has the form `<id> [<kind>] <text> — why: <why> (<who>, <date>)`. Quote the matching entries with their id, who decided, when and why. For example: "D-001 (you, 2026-12-07): use zod, not yup, because yup fights strict mode."

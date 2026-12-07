@@ -142,6 +142,7 @@ store_add() {
   history_append add "$id" "$(printf '%s' "$json" | jq -r '.text | split("\n")[0] | .[0:80]')"
   for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do _store_supersede "$old" "$id"; done
   store_index >/dev/null
+  render_all
   printf '%s' "$cmp" | jq -c --arg id "$id" '{id: $id, status: "live", superseded: .supersede, candidates: .candidates}'
 }
 
@@ -220,6 +221,7 @@ store_set() {
   with_lock _store_set "$f" "$2" || return $?
   history_append "$3" "$1" "${4:-}"
   store_index >/dev/null
+  render_all
 }
 _store_set() {
   local m

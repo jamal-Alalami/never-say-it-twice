@@ -20,10 +20,16 @@ def _nsit_secret_patterns: [
 ];
 
 # A run of 20+ token characters mixing lower case, upper case and digits,
-# with no "/" or "." (which spares paths and file names).
+# with no "/" or "." (which spares paths and file names). A code
+# identifier made of a few long word and number runs (parseISO8601Timestamp:
+# parse, ISO, 8601, Timestamp) is spared: random tokens break into many
+# short runs, at least one per 5 characters.
+def _nsit_identifier:
+  test("^[A-Za-z0-9_]+$")
+  and ([scan("[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")] | length) * 5 <= length;
 def _nsit_high_entropy:
   gsub("(?<t>[A-Za-z0-9_+=-]{20,})";
-       if (.t | test("[a-z]")) and (.t | test("[A-Z]")) and (.t | test("[0-9]"))
+       if (.t | test("[a-z]")) and (.t | test("[A-Z]")) and (.t | test("[0-9]")) and (.t | _nsit_identifier | not)
        then "[redacted:high-entropy]" else .t end);
 
 # scrub($envvals): the string with every secret replaced by

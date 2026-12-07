@@ -56,7 +56,16 @@ render_claude_block() {
   md="$(nsit_root)/CLAUDE.md"
   block="$(_claude_block)"
   if [ -f "$md" ]; then
-    grep -q "$NSIT_BEGIN" "$md" && grep -q "$NSIT_END" "$md" && has=1
+    # Only whole lines count as markers, so prose that mentions them is
+    # left alone. Anything but one begin line before one end line (or
+    # none at all) is malformed: the file is not touched.
+    has="$(awk -v b="$NSIT_BEGIN" -v e="$NSIT_END" '
+      { sub(/\r$/, "") } $0 == b { nb++; if (!lb) lb = NR } $0 == e { ne++; if (!le) le = NR }
+      END { if (!nb && !ne) print 0; else if (nb == 1 && ne == 1 && lb < le) print 1; else print 2 }' "$md")"
+    if [ "$has" = 2 ]; then
+      echo "nsit: CLAUDE.md has unmatched nsit markers; the block was not updated" >&2
+      return 0
+    fi
     grep -q $'\r$' "$md" && crlf=1
     [ -s "$md" ] && [ "$(tail -c1 "$md" | od -An -c | tr -d ' ')" != '\n' ] && nl=0
   fi
@@ -66,8 +75,9 @@ render_claude_block() {
   {
     if [ "$has" = 1 ]; then
       BLOCK="$block" awk -v b="$NSIT_BEGIN" -v e="$NSIT_END" '
-        index($0, b) && !done { print ENVIRON["BLOCK"]; skip = 1; next }
-        skip && index($0, e) { skip = 0; done = 1; next }
+        { line = $0; sub(/\r$/, "", line) }
+        line == b && !done { print ENVIRON["BLOCK"]; skip = 1; next }
+        skip && line == e { skip = 0; done = 1; next }
         !skip { sub(/\r$/, ""); print }' "$md"
     else
       if [ -s "$md" ]; then

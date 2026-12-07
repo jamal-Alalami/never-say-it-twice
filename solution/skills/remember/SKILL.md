@@ -62,6 +62,7 @@ nsit add --kind rule --subject package-manager --text 'Use pnpm, never npm.' --w
 Read the JSON it prints:
 - `"status": "duplicate"`: the entry already exists. Say so.
 - `"superseded"`: the old entries the new one replaced. Mention them.
+- `"kept_enforced"`: enforced rules the new entry would replace, which were kept. Only the person can retire one: tell them to say "forget <ID>" if they mean to replace it.
 - `"candidates"`: similar entries. Decide with the person: run `nsit supersede OLD NEW` if the new entry replaces the old one, or `nsit keep A B` if both are meant to stay.
 
 Exit code 2 means the JSON is invalid, and the message names the field. Exit code 3 means the text was a secret, and nothing was stored.
@@ -76,7 +77,7 @@ For example: `Remembered R-012: Use pnpm, never npm (why: npm breaks the workspa
 
 ## Blocks are the person's call
 
-A rule with an `enforce` other than `remind` can deny tool calls. Only the person can let a call through, by saying "allow <id>". Never try to lift a block. Ask the person, or propose `nsit forget` or a changed rule.
+A rule with an `enforce` other than `remind` can deny tool calls. Only the person can let a call through, by saying "allow <id>". Never try to lift a block: don't edit nsit's files, its settings or its environment. Retiring or replacing an enforced rule also needs the person: ask them to say "forget <ID>" (or `/nsit:forget <ID>`), then run `nsit forget` or `nsit add`.
 
 ## Additional resources
 

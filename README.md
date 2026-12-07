@@ -67,7 +67,11 @@ The same actions are available as `nsit <command>` in a shell inside a session, 
 
 When a call breaks an enforced rule, the `PreToolUse` hook denies it. Claude sees: `Blocked by project rule R-001 (user, 2026-12-07): Use pnpm, never npm. Why: npm breaks the workspace lockfile. Use instead: pnpm. …`
 
-To let one call through, the person types `allow R-001` (or `/nsit:allow R-001`) in their own message. The hook reads it from the prompt and lets the next matching call run once. Claude cannot do this itself: `nsit allow` refuses, Bash calls to it are denied, and the store's files are written only by `nsit`. To end a rule, use `/nsit:forget`, or record a new rule on the same subject.
+To let one call through, the person starts a line of their message with `allow R-001` (or types `/nsit:allow R-001`). The hook reads it from the prompt and lets exactly one matching call run, even if Claude makes several at once. "Don't allow R-001", or the deny text pasted back, grants nothing.
+
+Only the person can end an enforced rule: they say `forget R-001` (or `/nsit:forget R-001`), and Claude can then retire it, or replace it with a new rule on the same subject. Without that, `nsit forget`, `nsit supersede` and a replacing `nsit add` keep the rule and say why. The pre-tool hook also denies Write/Edit to nsit's files, Bash commands that reach into them, and changes to the variables nsit relies on. In your own terminal, outside Claude Code, the `nsit` commands work without asking.
+
+Matching sees through common wrappers: `cd x && npm i`, `FOO=1 npm i`, `sudo`/`env`/`command`/`time`/`xargs npm i`, `/usr/local/bin/npm i`, `"npm" i`, `bash -c "npm i"`, `$(npm i)`. It is a guard rail, not a sandbox: a determined workaround (a script file that calls npm) is not caught. Pair it with Claude Code's `permissions.deny` for hard limits.
 
 The hooks fail open. If nsit itself errors, the call goes ahead and the error is logged, so a bug in nsit never stops your work.
 

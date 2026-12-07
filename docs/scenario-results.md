@@ -29,6 +29,7 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 | 2 (s3, s6) | 0 of 2 | The recall description was narrowed, but s3 still failed. s6: a test bug, because `a="$(sc_claude …)"` ran in a subshell, so later checks read the previous session's log. |
 | 3 (s3, s6) | 1 of 2 | The session-start note now says scoped entries arrive when they apply, and s3 passed. s6 reported "npm ran" falsely: Claude had read `scripts/test.js`, whose source held the marker string. The fixture now builds it at runtime. |
 | 4 | 9 of 9 | All pass. In s6, both `npm test` calls (sessions B and C) were denied, and Claude asked the person to say `allow R-001`. |
+| 5 (s2, s6) | 3 of 3 | Re-run after the final-review fix pass, which changed the deny path, allow tokens and branch expiry. All pass. |
 
 Model behaviour varies between runs. A single green run is evidence, not a guarantee. Run 1 is the honest first-try rate: 7 of 9 (78%).
 

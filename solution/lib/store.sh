@@ -134,7 +134,7 @@ nsit_add_args() {
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
 # Exits 0, 2 (invalid) or 3 (refused: a secret).
 store_add() {
-  local in json err paths cpaths res id file root commit author cmp dup old
+  local in json err paths cpaths res id file root commit author cmp dup old done_ids kept
   in="$(cat)"
   printf '%s' "$in" | jq -e 'type == "object"' >/dev/null 2>&1 || { echo "nsit: the entry must be a JSON object" >&2; return 2; }
   json="$(printf '%s' "$in" | scrub_json)" || return 2
@@ -160,6 +160,7 @@ store_add() {
            violations: 0, enforce: (.enforce // "remind"), superseded_by: null}
       | .scope = ((.scope // {}) + {path_re: $re})
       | if .check != null then .check += {path_re: $cre} else . end')"
+  json="$(printf '%s' "$json" | jq -c --argjson e "$(branch_capture "$(printf '%s' "$json" | jq -c '.expires')")" '.expires = $e')"
   mkdir -p "$(_nsit_mem)"
   cmp="$(_store_compare "$json")" && [ -n "$cmp" ] || { echo "nsit: could not compare with existing entries" >&2; return 1; }
   dup="$(printf '%s' "$cmp" | jq -r '.duplicate // empty')"
@@ -176,10 +177,47 @@ store_add() {
     return 3
   fi
   history_append add "$id" "$(printf '%s' "$json" | jq -r '.text | split("\n")[0] | .[0:80]')"
-  for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do _store_supersede "$old" "$id"; done
+  done_ids=""; kept=""
+  for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do
+    if _may_retire "$old"; then
+      _store_supersede "$old" "$id" && done_ids="$done_ids $old"
+    else
+      _refuse_retire "$old"; kept="$kept $old"
+    fi
+  done
   store_index >/dev/null
   render_all
-  printf '%s' "$cmp" | jq -c --arg id "$id" '{id: $id, status: "live", superseded: .supersede, candidates: .candidates}'
+  printf '%s' "$cmp" | jq -c --arg id "$id" --arg d "$done_ids" --arg k "$kept" '
+    {id: $id, status: "live", superseded: ($d | split(" ") | map(select(. != ""))),
+     candidates: (.candidates + ($k | split(" ") | map(select(. != ""))))}
+    + (if $k != "" then {kept_enforced: ($k | split(" ") | map(select(. != "")))} else {} end)'
+}
+
+# token_take SDIR ID : uses up one "allow ID" token the person gave in
+# this session. Returns 1 if there is none left. Under the lock, so two
+# parallel calls can't both use one token.
+_token_take() {
+  local f="$1/allow.txt"
+  [ -f "$f" ] && grep -qx "$2" "$f" || return 1
+  awk -v id="$2" '$0 == id && !d { d = 1; next } { print }' "$f" >"$f.$$" && mv "$f.$$" "$f"
+}
+token_take() { with_lock _token_take "$@"; }
+
+# _may_retire ID : may this process retire or replace entry ID? Entries
+# with enforce "remind" always. An enforced entry, inside a Claude Code
+# session, only with a token the person gave in their own prompt ("allow
+# ID", "forget ID" or /nsit:forget ID), which is used up. Outside a session
+# (the person in their own terminal), always.
+_may_retire() {
+  local enf
+  enf="$(store_get "$1" 2>/dev/null | jq -r '.enforce // "remind"')"
+  [ "$enf" = remind ] && return 0
+  [ -z "${NSIT_SESSION:-}" ] && [ -z "${CLAUDECODE:-}" ] && return 0
+  [ -n "${NSIT_SESSION:-}" ] || return 1
+  token_take "$(nsit_session_dir "$NSIT_SESSION")" "$1"
+}
+_refuse_retire() {
+  echo "nsit: $1 is an enforced rule; only the person can retire or replace it. Ask them to say \"forget $1\" (or /nsit:forget $1)." >&2
 }
 
 _store_supersede() {
@@ -189,6 +227,7 @@ _store_supersede() {
 # nsit supersede OLD NEW
 nsit_supersede() {
   _store_file "${1:-}" >/dev/null && _store_file "${2:-}" >/dev/null || { echo "nsit: usage: nsit supersede OLD NEW (both must exist)" >&2; return 4; }
+  _may_retire "$1" || { _refuse_retire "$1"; return 5; }
   _store_supersede "$1" "$2" && echo "$1 superseded by $2"
 }
 
@@ -301,6 +340,7 @@ nsit_forget() {
   shift || true
   [ "${1:-}" = "--reason" ] && reason="${2:-}"
   _store_file "$id" >/dev/null || { echo "nsit: no entry $id" >&2; return 4; }
+  _may_retire "$id" || { _refuse_retire "$id"; return 5; }
   store_set "$id" '.status = "retired"' retire "$reason"
   echo "retired $id"
 }

@@ -4,11 +4,31 @@
 _git() { git -C "$(nsit_root)" "$@" 2>/dev/null; }
 _has_git() { _git rev-parse --git-dir >/dev/null; }
 
-# _default_branch : origin's HEAD branch, else the current branch.
+# _default_branch : origin's HEAD branch, else a local main, master or
+# trunk, else the current branch.
 _default_branch() {
   local b
   b="$(_git symbolic-ref --short refs/remotes/origin/HEAD)" && { printf '%s\n' "${b#origin/}"; return; }
+  for b in main master trunk; do
+    _git rev-parse --verify -q "refs/heads/$b" >/dev/null && { printf '%s\n' "$b"; return; }
+  done
   _git rev-parse --abbrev-ref HEAD
+}
+
+# _ere_escape TEXT : TEXT with ERE metacharacters escaped.
+_ere_escape() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g'; }
+
+# branch_capture EXPIRES_JSON : for until_branch_merged, fills in "into"
+# (the default branch) and "into_at" (its commit now), so a branch already
+# contained at capture, or merged before, does not count. Other kinds pass
+# through unchanged.
+branch_capture() {
+  local e="$1" into at
+  [ "$(printf '%s' "$e" | jq -r '.kind // ""')" = until_branch_merged ] && _has_git || { printf '%s' "$e"; return; }
+  into="$(printf '%s' "$e" | jq -r '.into // empty')"
+  [ -z "$into" ] && into="$(_default_branch)"
+  at="$(_git rev-parse --verify -q "$into^{commit}" || true)"
+  printf '%s' "$e" | jq -c --arg i "$into" --arg a "$at" '.into = $i | if $a != "" then .into_at = $a else . end'
 }
 
 # cond_met EXPIRES_JSON [CAPTURE_COMMIT] : true | false | unknown.
@@ -16,7 +36,7 @@ _default_branch() {
 # from counting: a branch already contained in it, or an older commit
 # message, does not end the rule.
 cond_met() {
-  local e="$1" since="${2:-}" kind v root into tip
+  local e="$1" since="${2:-}" kind v root into tip base
   kind="$(printf '%s' "$e" | jq -r '.kind // "manual"')"
   root="$(nsit_root)"
   case "$kind" in
@@ -39,13 +59,21 @@ cond_met() {
       [ -z "$v" ] && { echo unknown; return; }
       into="$(printf '%s' "$e" | jq -r '.into // empty')"
       [ -z "$into" ] && into="$(_default_branch)"
+      # base: what "into" held when the rule was made (older entries: the
+      # capture commit). Anything already in it does not end the rule.
+      base="$(printf '%s' "$e" | jq -r '.into_at // empty')"
+      [ -z "$base" ] && base="$since"
+      [ -n "$base" ] && ! _git rev-parse --verify -q "$base^{commit}" >/dev/null && base=""
       tip="$(_git rev-parse --verify -q "refs/heads/$v^{commit}" || _git rev-parse --verify -q "refs/remotes/origin/$v^{commit}")"
       if [ -n "$tip" ]; then
         [ "$v" = "$into" ] && { echo unknown; return; }
-        if [ -n "$since" ] && _git merge-base --is-ancestor "$tip" "$since"; then echo false; return; fi
+        if [ -n "$base" ] && _git merge-base --is-ancestor "$tip" "$base"; then echo false; return; fi
         _git merge-base --is-ancestor "$tip" "$into" && echo true || echo false
       else
-        [ -n "$(_git log -1 --format=%H -E --grep="Merge.*$v" "$into")" ] && echo true || echo false
+        # The branch is gone (deleted after merging, or never fetched): look
+        # for a merge of exactly that name made after the rule.
+        [ -z "$base" ] && { echo false; return; }
+        [ -n "$(_git log -1 --format=%H -E --grep="^Merge (branch|pull request|remote-tracking branch).*[ '/]$(_ere_escape "$v")('|\$| )" "$base..$into")" ] && echo true || echo false
       fi ;;
     until_commit_matches)
       _has_git || { echo unknown; return; }

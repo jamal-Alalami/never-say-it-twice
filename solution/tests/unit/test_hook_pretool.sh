@@ -89,7 +89,7 @@ test_file_check_glob() {
 test_retired_or_stale_never_blocks() {
   t_project
   _npm_rule block
-  nsit forget R-001 >/dev/null
+  env -u NSIT_SESSION -u CLAUDECODE "$SOLUTION/bin/nsit" forget R-001 >/dev/null  # the person, in their terminal
   assert_eq "$(_bash 'npm i')" ""
 }
 
@@ -99,8 +99,8 @@ test_store_guard() {
   _add '{"kind":"rule","text":"Use pnpm"}'
   local o
   o="$(_edit "$T_ROOT/.claude/nsit/memory/x.md")"
-  assert_eq "$(printf '%s' "$o" | _decision)" "" "not denied"
-  assert_contains "$(printf '%s' "$o" | _ctx)" "written by nsit; use nsit add/forget"
+  assert_eq "$(printf '%s' "$o" | _decision)" "deny" "denied (final review C1)"
+  assert_contains "$(printf '%s' "$o" | _reason)" "written only by nsit"
 }
 
 # Break caught (Review Focus 5).

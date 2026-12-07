@@ -27,15 +27,59 @@ glob_to_re() {
   printf '^%s$\n' "$out"
 }
 
-# cmd_segments CMD : one simple command per line. Splits on && || ; | and
-# newlines outside quotes (best effort), strips leading VAR=val
-# assignments, drops "cd X" segments, trims whitespace.
+# cmd_segments CMD : one simple command per line, as the shell would run
+# it (best effort; a guard rail, not a sandbox).
+#  - splits on && || ; | & ( ) { } ` and newlines outside quotes;
+#  - strips leading VAR=val assignments (quoted values too) and drops
+#    "cd X" segments;
+#  - unwraps the first word: a leading backslash or quotes, a directory
+#    (/usr/bin/npm -> npm) and wrappers that run their argument (command,
+#    builtin, exec, env, sudo, time, nice, nohup, xargs, with their flags);
+#  - looks inside `sh -c '...'` (and bash, zsh, dash), $(...) and `...`.
 cmd_segments() {
+  local depth="${2:-0}" line sub
+  _cmd_split "$1" | while IFS= read -r line; do
+    case "$line" in
+      $'\001'*) [ "$depth" -lt 3 ] && cmd_segments "${line#?}" $((depth + 1)) ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done
+  [ "$depth" -lt 3 ] || return 0
+  printf '%s' "$1" | grep -oE '\$\([^()]*\)|`[^`]*`' | while IFS= read -r sub; do
+    sub="${sub#\$(}"; sub="${sub%)}"; sub="${sub#\`}"; sub="${sub%\`}"
+    cmd_segments "$sub" $((depth + 1))
+  done
+}
+
+_cmd_split() {
   printf '%s' "$1" | awk '
-    function emit(x) {
-      gsub(/^[ \t]+|[ \t]+$/, "", x)
-      while (match(x, /^[A-Za-z_][A-Za-z0-9_]*=[^ \t]*[ \t]+/)) x = substr(x, RLENGTH + 1)
+    function rest(x) { sub(/^[^ \t]*[ \t]*/, "", x); return x }
+    function first(x) { match(x, /^[^ \t]*/); return substr(x, 1, RLENGTH) }
+    function emit(x,   w, f, inner, guard) {
+      for (guard = 0; guard < 20; guard++) {
+        gsub(/^[ \t]+|[ \t]+$/, "", x)
+        if (match(x, /^[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\047[^\047]*\047|[^ \t]*)[ \t]+/)) { x = substr(x, RLENGTH + 1); continue }
+        if (x ~ /^\\/) { x = substr(x, 2); continue }
+        if (match(x, /^"[^"]*"/) || match(x, /^\047[^\047]*\047/)) { x = substr(x, 2, RLENGTH - 2) substr(x, RLENGTH + 1); continue }
+        w = first(x)
+        if (w ~ /^(command|builtin|exec|env|sudo|time|nice|nohup|xargs)$/) {
+          x = rest(x)
+          while (x ~ /^-/) {
+            f = first(x); x = rest(x)
+            if (f ~ /^-(n|u|g|p|C|I|L|P|s)$/) x = rest(x)
+          }
+          continue
+        }
+        if (w ~ /\//) { sub(/^[^ \t]*\//, "", x); continue }
+        break
+      }
       if (x ~ /^cd([ \t]|$)/) return
+      if (match(x, /^(ba|z|da)?sh[ \t]+-[a-z]*c[ \t]+/)) {
+        inner = substr(x, RLENGTH + 1)
+        if (inner ~ /^".*"$/ || inner ~ /^\047.*\047$/) inner = substr(inner, 2, length(inner) - 2)
+        printf "\001%s\n", inner
+        return
+      }
       if (x != "") print x
     }
     { s = s $0 "\n" }
@@ -44,9 +88,10 @@ cmd_segments() {
       for (i = 1; i <= n; i++) {
         c = substr(s, i, 1); d = substr(s, i, 2)
         if (q != "") { cur = cur c; if (c == q) q = ""; continue }
+        if (c == "\\") { cur = cur d; i++; continue }
         if (c == "\"" || c == "\047") { q = c; cur = cur c; continue }
         if (d == "&&" || d == "||") { emit(cur); cur = ""; i++; continue }
-        if (c == ";" || c == "|" || c == "\n") { emit(cur); cur = ""; continue }
+        if (c ~ /[;|&(){}`\n]/) { emit(cur); cur = ""; continue }
         cur = cur c
       }
       emit(cur)

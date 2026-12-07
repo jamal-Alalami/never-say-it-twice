@@ -10,7 +10,9 @@ _nsit_scrub_lib() {
 }
 
 # scrub_env_values : JSON array of values (6+ characters) from the project's
-# .env files, skipping *.example, *.sample and *.template. Held in memory by
+# .env files, skipping *.example, *.sample and *.template, and plain
+# lower-case words of 12 letters or less (production, development), which
+# appear in ordinary text. Held in memory by
 # the caller only; never written anywhere.
 scrub_env_values() {
   local root f
@@ -20,7 +22,7 @@ scrub_env_values() {
     case "$f" in *.example | *.sample | *.template) continue ;; esac
     sed -n -e 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*//p' "$f"
   done | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/" |
-    jq -R -s -c 'split("\n") | map(select(length >= 6)) | unique'
+    jq -R -s -c 'split("\n") | map(select(length >= 6 and (test("^[a-z]{1,12}$") | not))) | unique'
 }
 
 # scrub_text : stdin to stdout, with secrets redacted.

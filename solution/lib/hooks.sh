@@ -67,6 +67,27 @@ _hook_read() {
       (.error // "" | tostring), "\u0000", (.stop_hook_active // false | tostring), "\u0000"')
 }
 
+_deny() {
+  jq -nc --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+}
+
+# _touches_nsit RAW SEGMENTS : true if a Bash call reaches into nsit's
+# store, rendered rules or session state other than through nsit or a
+# read-only git command, or plays with the variables nsit relies on.
+# A guard rail against accidents and shortcuts, not a sandbox.
+_touches_nsit() {
+  local raw="$1" seg base
+  printf '%s' "$raw" | grep -qE '(NSIT_[A-Z_]*|CLAUDE_PLUGIN_DATA|CLAUDECODE)|(^|[^A-Za-z0-9_-])(unset|env[ \t]+-)' && return 0
+  base="$(nsit_data_base)"
+  printf '%s\n' "$2" | while IFS= read -r seg; do
+    case "$seg" in nsit | nsit\ * | git\ add* | git\ status* | git\ diff* | git\ log* | git\ show* | git\ commit*) continue ;; esac
+    case "$seg" in
+      *.claude/nsit* | *.claude/rules/nsit* | *allow.txt* | *"$base"*) exit 3 ;;
+    esac
+  done
+  [ $? = 3 ]
+}
+
 # hook_pre_tool : scoped recall, enforcement and allow-once (§3.3).
 hook_pre_tool() {
   local root sdir file=false rel segs idx res allowed="" shown="" ctx deny id now
@@ -80,17 +101,20 @@ hook_pre_tool() {
       rel="$H_SUBJ"
       case "$rel" in "$root"/*) rel="${rel#"$root"/}" ;; esac
       case "$rel" in
-        .claude/nsit/* | .claude/rules/nsit/*)
-          _ctx_out PreToolUse "Files under .claude/nsit are written by nsit; use nsit add/forget."
+        .claude/nsit/* | .claude/rules/nsit/* | "$(nsit_data_base)"/*)
+          _deny "nsit's files are written only by nsit. Use nsit add to record or replace an entry; to retire one, ask the person to say \"forget <ID>\"."
           return 0 ;;
       esac
       segs="" ;;
     Bash)
       rel="$H_SUBJ"
       segs="$(cmd_segments "$H_SUBJ")"
-      if printf '%s\n' "$segs" | grep -qE '(^|/)nsit allow( |$)'; then
-        jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-          permissionDecisionReason: "Only the person can allow a blocked rule: ask them to say \"allow <ID>\"."}}'
+      if printf '%s\n' "$segs" | grep -qE '^nsit allow( |$)'; then
+        _deny "Only the person can allow a blocked rule: ask them to say \"allow <ID>\"."
+        return 0
+      fi
+      if _touches_nsit "$H_SUBJ" "$segs"; then
+        _deny "This command reaches into nsit's own files or settings, which only nsit changes. Use nsit recall to read entries and nsit add to record one; to retire or allow a rule, ask the person."
         return 0
       fi ;;
     *) return 0 ;;
@@ -113,6 +137,20 @@ hook_pre_tool() {
     store_set "$id" ".last_used = \"$now\"" ""
   done
 
+  # Use up the person's tokens before anything runs. A token another
+  # parallel call already used means this call is denied after all.
+  if [ "$(printf '%s' "$res" | jq '.deny | length')" = 0 ]; then
+    lost=""
+    for id in $(printf '%s' "$res" | jq -r '.allowed[].id'); do
+      if token_take "$sdir" "$id"; then
+        history_append allow "$id" "allowed once by the person"
+      else
+        lost="$lost $id"
+      fi
+    done
+    [ -n "$lost" ] && res="$(printf '%s' "$res" | jq -c --arg l "$lost" '($l | split(" ") | map(select(. != ""))) as $L
+      | .deny = [.allowed[] | select(.id | IN($L[]))] | .allowed = [.allowed[] | select(.id | IN($L[]) | not)]')"
+  fi
   deny="$(printf '%s' "$res" | jq -r '[.deny[] | "Blocked by project rule \(.id) (\(.said_by), \(.at[0:10])): \(.text | split("\n") | join(" ")) Why: \(.why)."
       + (if .check.alternative then " Use instead: \(.check.alternative)." else "" end)
       + " If this case is an exception, ask the person; they can reply \"allow \(.id)\" to let one call through."] | join(" ")')"
@@ -121,12 +159,6 @@ hook_pre_tool() {
     jq -nc --arg r "$deny" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
     return 0
   fi
-  # Allowed once: consume each token used.
-  for id in $(printf '%s' "$res" | jq -r '.allowed[].id'); do
-    grep -vx "$id" "$sdir/allow.txt" >"$sdir/allow.txt.$$" || true
-    mv "$sdir/allow.txt.$$" "$sdir/allow.txt"
-    history_append allow "$id" "allowed once by the person"
-  done
   mkdir -p "$sdir"
   printf '%s' "$res" | jq -r '.recall[].id' >>"$sdir/shown.txt"
   ctx="$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" '
@@ -156,7 +188,7 @@ hook_prompt() {
     gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content>"; "") as $p
     | ($shown | split("\n")) as $sh
     | {decision: ($p | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
-       allow: [$p | scan("(?i)\\ballow ([DRLF]-[0-9]{3})\\b")[0] | ascii_upcase] | unique,
+       allow: [$p | split("\n")[] | capture("^\\s*((ok|okay|yes|sure|fine)[,.!]?\\s+)?(/nsit:)?(allow|forget)\\s+(?<id>[DRLF]-[0-9]{3})\\b"; "i") | .id | ascii_upcase] | unique,
        topics: [($idx[0] // [])[] | select(.status == "live" and ((.scope.topics // []) | length > 0))
                 | select(.id | IN($sh[]) | not)
                 | select(any(.scope.topics[]; . as $k | $p | test("\\b" + ($k | esc) + "\\b"; "i")))]}')" || return 1

@@ -158,7 +158,7 @@ test_add_with_flags() {
   assert_eq "$(printf '%s' "$m" | jq -c '[.kind, .subject, .why, .enforce]')" '["rule","migrations","replayed in prod","block"]'
   assert_eq "$(printf '%s' "$m" | jq -c '.scope.paths')" '["migrations/**"]' "paths"
   assert_eq "$(printf '%s' "$m" | jq -c '.check | [.tools, .paths, .alternative]')" '[["Edit","MultiEdit"],["migrations/**"],"a new migration"]' "check"
-  assert_eq "$(printf '%s' "$m" | jq -c '.expires')" '{"kind":"until_branch_merged","branch":"redesign"}' "expires"
+  assert_eq "$(printf '%s' "$m" | jq -c '.expires | {kind, branch}')" '{"kind":"until_branch_merged","branch":"redesign"}' "expires"
   assert_eq "$(printf '%s' "$m" | jq -c '.anchors')" '["migrations"]' "anchors"
 }
 

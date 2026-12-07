@@ -202,11 +202,20 @@ store_index() {
   have=-1
   [ -f "$idx" ] && have="$(jq length "$idx" 2>/dev/null || echo -1)"
   if [ "$have" != "$n" ] || { [ -d "$mem" ] && [ -n "$(find "$mem" -name '*.md' -newer "$idx" 2>/dev/null | head -1)" ]; }; then
-    {
-      for f in "$mem"/[DRLF]-*.md; do
-        [ -f "$f" ] && store_get "$(basename "$f" | cut -c1-5)"
-      done
-    } | jq -s -c 'sort_by(.id)' >"$idx.tmp.$$" && mv "$idx.tmp.$$" "$idx"
+    if [ "$n" = 0 ]; then
+      echo '[]' >"$idx.tmp.$$"
+    else
+      # One jq for all files: frontmatter between the first two "---" lines,
+      # the body after. A file that doesn't parse is left out.
+      find "$mem" -name '[DRLF]-*.md' -type f -print0 | xargs -0 jq -nR -c '
+        reduce inputs as $l ({}; .[input_filename] += [$l])
+        | [.[] | . as $ls
+           | ([range(1; $ls | length) | select($ls[.] == "---")][0]) as $b
+           | select($ls[0] == "---" and $b != null)
+           | try (($ls[1:$b] | join("\n") | fromjson) + {text: ($ls[$b + 1:] | join("\n"))}) catch empty]
+        | sort_by(.id)' >"$idx.tmp.$$"
+    fi
+    mv "$idx.tmp.$$" "$idx"
   fi
   printf '%s\n' "$idx"
 }
@@ -222,6 +231,8 @@ store_set() {
   f="$(_store_file "$1")" || return 4
   with_lock _store_set "$f" "$2" || return $?
   history_append "$3" "$1" "${4:-}"
+  # NSIT_BATCH=1: the caller re-indexes and re-renders once at the end.
+  [ "${NSIT_BATCH:-}" = 1 ] && return 0
   store_index >/dev/null
   render_all
 }

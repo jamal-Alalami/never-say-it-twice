@@ -51,3 +51,43 @@ nsit_config() {
   fi
   printf '%s\n' "$def"
 }
+
+# nsit_hook_guard FN : runs a hook function with stdin, and always exits 0.
+# Honours the kill switch (NSIT_DISABLE=1, or "enabled": false in config).
+# A hook that fails prints nothing; its stderr goes, scrubbed, to the log.
+nsit_hook_guard() {
+  local fn="$1" input out rc log
+  input="$(cat 2>/dev/null || true)"
+  [ "${NSIT_DISABLE:-}" = 1 ] && exit 0
+  type "$fn" >/dev/null 2>&1 || exit 0
+  if ! command -v jq >/dev/null 2>&1; then
+    [ "$fn" = hook_session_start ] && _nsit_no_jq
+    exit 0
+  fi
+  if [ -z "${NSIT_PROJECT:-}${CLAUDE_PROJECT_DIR:-}" ]; then
+    local cwd
+    cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"
+    [ -n "$cwd" ] && [ -d "$cwd" ] && cd "$cwd" 2>/dev/null
+  fi
+  [ "$(nsit_config enabled)" = false ] && exit 0
+  log="$(nsit_data)/nsit.log"
+  mkdir -p "$(nsit_data)" 2>/dev/null
+  rc=0
+  out="$(printf '%s' "$input" | "$fn" 2>"$log.err.$$")" || rc=$?
+  if [ -s "$log.err.$$" ] || [ "$rc" != 0 ]; then
+    { printf '%s %s exit %s\n' "$(nsit_now)" "$fn" "$rc"; cat "$log.err.$$"; } | scrub_text >>"$log" 2>/dev/null
+  fi
+  rm -f "$log.err.$$"
+  [ "$rc" = 0 ] && [ -n "$out" ] && printf '%s\n' "$out"
+  exit 0
+}
+
+# Without jq nsit can't work: say so to the person, at most once a day.
+_nsit_no_jq() {
+  local d mark
+  d="$(nsit_data_base)"
+  mark="$d/no-jq-$(date -u +%Y-%m-%d)"
+  [ -e "$mark" ] && return 0
+  mkdir -p "$d" 2>/dev/null && : >"$mark" 2>/dev/null
+  printf '%s\n' '{"systemMessage":"nsit is off: install jq"}'
+}

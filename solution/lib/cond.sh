@@ -86,7 +86,11 @@ anchors_ok() { [ "$(anchors_missing "$1")" = "[]" ] && echo true || echo false; 
 # re-render. Prints {retired:[{id,text,why}], stale:[{id,text,missing}], unstale:[ids]}.
 check_all() {
   local entries e id status met missing retired="[]" stale="[]" unstale="[]"
-  entries="$(store_list | jq -c '.[] | select(.status == "live" or .status == "stale")')"
+  # Only entries with something to evaluate: a condition or anchors.
+  entries="$(store_list | jq -c '.[] | select(.status == "live" or .status == "stale")
+    | select(((.expires.kind // "manual") != "manual") or ((.anchors // []) | length > 0))')"
+  local NSIT_BATCH=1
+  export NSIT_BATCH
   while IFS= read -r e; do
     [ -n "$e" ] || continue
     id="$(printf '%s' "$e" | jq -r .id)"
@@ -108,6 +112,8 @@ check_all() {
   done <<EOF2
 $entries
 EOF2
+  NSIT_BATCH=
+  store_index >/dev/null
   render_all
   jq -nc --argjson r "$retired" --argjson s "$stale" --argjson u "$unstale" '{retired: $r, stale: $s, unstale: $u}'
 }

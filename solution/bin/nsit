@@ -6,7 +6,7 @@ set -u
 
 NSIT_HOME="$(cd "$(dirname "$0")/.." && pwd)"
 export NSIT_HOME
-for _lib in common json lock scrub match store render cond; do . "$NSIT_HOME/lib/$_lib.sh"; done
+for _lib in common json lock scrub match store render cond hooks; do . "$NSIT_HOME/lib/$_lib.sh"; done
 
 usage() {
   echo "usage: nsit <command> [args]" >&2
@@ -15,8 +15,7 @@ usage() {
 
 # Hooks fail open: whatever happens, exit 0 so the person's work goes on.
 nsit_hook() {
-  cat >/dev/null 2>&1 || true
-  exit 0
+  nsit_hook_guard "hook_$(printf '%s' "${1:-}" | tr '-' '_')"
 }
 
 case "${1:-}" in

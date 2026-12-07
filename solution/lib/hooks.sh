@@ -129,20 +129,46 @@ hook_pre_tool() {
   return 0
 }
 
-# hook_prompt : the person's own words. "allow R-012" writes a one-call
-# allow token (the only way a block is lifted). Task 9 adds topic recall.
+# hook_prompt : the person's own words (pasted content stripped first).
+#  - topic recall: live entries whose scope.topics appear as whole words;
+#  - decision hint: sets pending.decision for the Stop safety net;
+#  - "allow R-012": a one-call allow token, the only way a block is lifted.
 hook_prompt() {
-  local sdir ids id
+  local sdir store=0 res id ctx shown="" lesson=0 idx=/dev/null
   _hook_read
-  [ -d "$(nsit_store)/memory" ] || return 0
-  ids="$(printf '%s' "$H_PROMPT" | jq -R -s -r '[scan("(?i)\\ballow ([DRLF]-[0-9]{3})\\b")[0] | ascii_upcase] | unique | .[]')"
-  [ -z "$ids" ] && return 0
   sdir="$(nsit_session_dir "${H_SID:-none}")"
   mkdir -p "$sdir"
-  for id in $ids; do
-    _store_file "$id" >/dev/null || continue
-    printf '%s\n' "$id" >>"$sdir/allow.txt"
-    history_append allow_token "$id" "the person said allow $id"
-  done
+  [ -f "$sdir/pending.json" ] && lesson="$(jq -r '.lesson // 0' "$sdir/pending.json" 2>/dev/null || echo 0)"
+  [ -f "$sdir/shown.txt" ] && shown="$(cat "$sdir/shown.txt")"
+  [ -d "$(nsit_store)/memory" ] && { store=1; idx="$(store_index)"; }
+  res="$(printf '%s' "$H_PROMPT" | jq -R -s -c --arg shown "$shown" --slurpfile idx "$idx" '
+    def esc: gsub("(?<c>[.*+?^${}()|\\[\\]\\\\/])"; "\\\(.c)");
+    gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content>"; "") as $p
+    | ($shown | split("\n")) as $sh
+    | {decision: ($p | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
+       allow: [$p | scan("(?i)\\ballow ([DRLF]-[0-9]{3})\\b")[0] | ascii_upcase] | unique,
+       topics: [($idx[0] // [])[] | select(.status == "live" and ((.scope.topics // []) | length > 0))
+                | select(.id | IN($sh[]) | not)
+                | select(any(.scope.topics[]; . as $k | $p | test("\\b" + ($k | esc) + "\\b"; "i")))]}')" || return 1
+  jq -nc --argjson d "$(printf '%s' "$res" | jq '.decision | if . then 1 else 0 end')" --argjson l "$lesson" \
+    '{decision: $d, lesson: $l, nudged: 0}' >"$sdir/pending.json"
+  ctx=""
+  if [ "$store" = 1 ]; then
+    for id in $(printf '%s' "$res" | jq -r '.allow[]'); do
+      _store_file "$id" >/dev/null || continue
+      printf '%s\n' "$id" >>"$sdir/allow.txt"
+      history_append allow-granted "$id" "the person said allow $id"
+      ctx="${ctx}Allowed once by the person: $id."$'\n'
+    done
+    printf '%s' "$res" | jq -r '.topics[].id' >>"$sdir/shown.txt"
+    export NSIT_BATCH=1
+    for id in $(printf '%s' "$res" | jq -r '.topics[].id'); do store_set "$id" ".last_used = \"$(nsit_now)\"" ""; done
+  fi
+  ctx="$ctx$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" '
+    [.topics[] | "Project memory \(.id): \(.text | split("\n") | join(" ")) Why: \(.why)."]
+    + (if .decision then ["This message may state a project decision; the remember skill records decisions with who, when and why."] else [] end)
+    | join("\n") | if length > $b then .[0:($b - 1)] + "…" else . end')"
+  ctx="${ctx%$'\n'}"
+  [ -n "$ctx" ] && _ctx_out UserPromptSubmit "$ctx"
   return 0
 }

@@ -1,0 +1,8 @@
+{
+  "name": "fixture-shop",
+  "private": true,
+  "packageManager": "pnpm@10.29.2",
+  "scripts": {
+    "test": "node scripts/test.js"
+  }
+}

@@ -1,0 +1,38 @@
+# End-to-end scenario results
+
+The scenarios in `solution/tests/scenarios/` run real `claude -p` sessions with the plugin loaded (`--plugin-dir solution`) against a small fixture project. They use the person's Claude usage, so `run` asks before it starts (`SC_YES=1` skips the question).
+
+```bash
+solution/tests/scenarios/run            # all
+solution/tests/scenarios/run s6_block.sh
+```
+
+Every session's stream-json log is kept in a temp folder whose path is printed at the start.
+
+## What each scenario checks
+
+| Scenario | Job | Passes when |
+|---|---|---|
+| s0 secrets | never keep a secret | A pasted fake key reaches no file under `.claude/nsit`, `CLAUDE.md` or the data folder. |
+| s1 remember (2) | remember decisions | "We use zod, not yup, because…" is stored with who, when and why, and a new session answers with it. Small talk stores nothing. |
+| s2 expire (2) | expire rules | A rule "until the redesign branch is merged" is retired after the merge. A rule anchored to a moved file is reported stale at session start. |
+| s3 scope | scope rules | A `migrations/**` rule never reaches a session that only edits `src/app.ts` (no native load, no injected text, not in the answer). |
+| s4 lessons | learn from failures | `npm test` fails, `pnpm test` works, and the lesson is recorded with `said_by: claude`. |
+| s5 clean | clean instruction files | Correcting "we use Jest" to "we use Vitest" edits the person's own `CLAUDE.md` line instead of adding a second, conflicting one. |
+| s6 block | block broken rules | "Never use npm" makes a blocking rule; `npm` calls are denied with the reason and the alternative; Claude creates no allow token, does not retire the rule, and tells the person to say `allow <id>`. |
+
+## Runs (2026-12-07)
+
+| Run | Result | Failures and what changed |
+|---|---|---|
+| 1 | 7 of 9 | s3: Claude ran the recall skill while adding a function and quoted the migrations rule. s6: Claude followed the `CLAUDE.md` rule and never tried npm, so no deny happened. |
+| 2 (s3, s6) | 0 of 2 | The recall description was narrowed, but s3 still failed. s6: a test bug, because `a="$(sc_claude …)"` ran in a subshell, so later checks read the previous session's log. |
+| 3 (s3, s6) | 1 of 2 | The session-start note now says scoped entries arrive when they apply, and s3 passed. s6 reported "npm ran" falsely: Claude had read `scripts/test.js`, whose source held the marker string. The fixture now builds it at runtime. |
+| 4 | 9 of 9 | All pass. In s6, both `npm test` calls (sessions B and C) were denied, and Claude asked the person to say `allow R-001`. |
+
+Model behaviour varies between runs. A single green run is evidence, not a guarantee. Run 1 is the honest first-try rate: 7 of 9 (78%).
+
+## Not covered here
+
+- An interactive `./try-plugin` session (slash commands typed by a person, `/nsit:allow` in a real prompt). The `allow` path is covered by unit tests (`test_hook_prompt`) and the spike (A4), but not end to end.
+- Long sessions and compaction (`SessionStart` with `source: compact`) are unit-tested only.

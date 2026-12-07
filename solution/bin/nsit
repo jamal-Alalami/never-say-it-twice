@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# nsit: project memory for Claude Code.
+# The only entry point: every hook runs `nsit hook <event>`, and Claude runs
+# `nsit <command>` (bin/ is on Claude's PATH while the plugin is enabled).
+set -u
+
+NSIT_HOME="$(cd "$(dirname "$0")/.." && pwd)"
+export NSIT_HOME
+
+usage() {
+  echo "usage: nsit <command> [args]" >&2
+  echo "       nsit hook <event>   (run by Claude Code hooks; always exits 0)" >&2
+}
+
+# Hooks fail open: whatever happens, exit 0 so the person's work goes on.
+nsit_hook() {
+  cat >/dev/null 2>&1 || true
+  exit 0
+}
+
+case "${1:-}" in
+  hook) shift; nsit_hook "$@" ;;
+  *) usage; exit 2 ;;
+esac

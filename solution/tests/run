@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Runs nsit's unit tests: every test_* function in tests/unit/*.sh, or in
+# the files given as arguments. Each test runs in its own subshell with
+# `set -e`, so an unexpected failing command stops it.
+#   PASS name                 the test returned 0
+#   FAIL name: <message>      an assert_* failed (exit 99)
+#   ERROR name: exit N, ...   anything else (a crash, command not found, ...)
+# Exits 1 if any test failed or errored.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+
+if [ $# -gt 0 ]; then files=("$@"); else files=("$here"/unit/*.sh); fi
+
+NSIT_TEST_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nsit-tests.XXXXXX")"
+NSIT_TEST_TMP="$(cd "$NSIT_TEST_TMP" && pwd -P)"
+export NSIT_TEST_TMP
+trap 'rm -rf "$NSIT_TEST_TMP"' EXIT
+
+pass=0 fail=0 err=0
+for f in "${files[@]}"; do
+  [ -f "$f" ] || { echo "ERROR $f: no such test file"; err=$((err + 1)); continue; }
+  f="$(cd "$(dirname "$f")" && pwd -P)/$(basename "$f")"
+  tests="$(bash -c '. "$1"; . "$2"; declare -F' _ "$here/lib.sh" "$f" | awk '{print $3}' | grep '^test_' || true)"
+  for t in $tests; do
+    errfile="$NSIT_TEST_TMP/stderr.$t"
+    (
+      cd "$NSIT_TEST_TMP" || exit 1
+      unset NSIT_PROJECT CLAUDE_PROJECT_DIR NSIT_DATA CLAUDE_PLUGIN_DATA NSIT_SESSION NSIT_DISABLE CLAUDE_ENV_FILE
+      . "$here/lib.sh"
+      . "$f"
+      set -e
+      "$t"
+    ) >/dev/null 2>"$errfile"
+    rc=$?
+    last="$(grep -v '^[[:space:]]*$' "$errfile" | tail -1)"
+    case "$rc" in
+      0) echo "PASS $t"; pass=$((pass + 1)) ;;
+      99) echo "FAIL $t: $last"; fail=$((fail + 1)) ;;
+      *) echo "ERROR $t: exit $rc, $last"; err=$((err + 1)) ;;
+    esac
+  done
+done
+
+echo "$pass passed, $fail failed, $err errors"
+[ $((fail + err)) -eq 0 ]

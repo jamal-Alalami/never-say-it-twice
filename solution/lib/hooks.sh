@@ -44,6 +44,15 @@ hook_session_start() {
   _ctx_out SessionStart "$ctx"
 }
 
+# _pending_set SDIR JQ_EXPR : updates the session's pending.json
+# {decision, lesson, nudged, fix} (the Stop hook's to-do list).
+_pending_set() {
+  local f="$1/pending.json" cur='{"decision":0,"lesson":0,"nudged":0}'
+  mkdir -p "$1"
+  [ -f "$f" ] && cur="$(cat "$f")"
+  printf '%s' "$cur" | jq -c "$2" >"$f.$$" && mv "$f.$$" "$f"
+}
+
 # _hook_read : reads hook stdin into globals H_TOOL, H_SID, H_SUBJ, H_PROMPT
 # with one jq (NUL-separated, so newlines in commands survive).
 _hook_read() {
@@ -52,8 +61,10 @@ _hook_read() {
   {
     IFS= read -r -d '' H_TOOL; IFS= read -r -d '' H_SID
     IFS= read -r -d '' H_SUBJ; IFS= read -r -d '' H_PROMPT
+    IFS= read -r -d '' H_ERROR; IFS= read -r -d '' H_STOP_ACTIVE
   } < <(printf '%s' "$in" | jq -j '(.tool_name // ""), "\u0000", (.session_id // ""), "\u0000",
-      (.tool_input.command // .tool_input.file_path // ""), "\u0000", (.prompt // ""), "\u0000"')
+      (.tool_input.command // .tool_input.file_path // ""), "\u0000", (.prompt // ""), "\u0000",
+      (.error // "" | tostring), "\u0000", (.stop_hook_active // false | tostring), "\u0000"')
 }
 
 # hook_pre_tool : scoped recall, enforcement and allow-once (§3.3).
@@ -134,11 +145,10 @@ hook_pre_tool() {
 #  - decision hint: sets pending.decision for the Stop safety net;
 #  - "allow R-012": a one-call allow token, the only way a block is lifted.
 hook_prompt() {
-  local sdir store=0 res id ctx shown="" lesson=0 idx=/dev/null
+  local sdir store=0 res id ctx shown="" idx=/dev/null
   _hook_read
   sdir="$(nsit_session_dir "${H_SID:-none}")"
   mkdir -p "$sdir"
-  [ -f "$sdir/pending.json" ] && lesson="$(jq -r '.lesson // 0' "$sdir/pending.json" 2>/dev/null || echo 0)"
   [ -f "$sdir/shown.txt" ] && shown="$(cat "$sdir/shown.txt")"
   [ -d "$(nsit_store)/memory" ] && { store=1; idx="$(store_index)"; }
   res="$(printf '%s' "$H_PROMPT" | jq -R -s -c --arg shown "$shown" --slurpfile idx "$idx" '
@@ -150,8 +160,7 @@ hook_prompt() {
        topics: [($idx[0] // [])[] | select(.status == "live" and ((.scope.topics // []) | length > 0))
                 | select(.id | IN($sh[]) | not)
                 | select(any(.scope.topics[]; . as $k | $p | test("\\b" + ($k | esc) + "\\b"; "i")))]}')" || return 1
-  jq -nc --argjson d "$(printf '%s' "$res" | jq '.decision | if . then 1 else 0 end')" --argjson l "$lesson" \
-    '{decision: $d, lesson: $l, nudged: 0}' >"$sdir/pending.json"
+  _pending_set "$sdir" ".decision = $(printf '%s' "$res" | jq '.decision | if . then 1 else 0 end') | .nudged = 0"
   ctx=""
   if [ "$store" = 1 ]; then
     for id in $(printf '%s' "$res" | jq -r '.allow[]'); do
@@ -171,4 +180,87 @@ hook_prompt() {
   ctx="${ctx%$'\n'}"
   [ -n "$ctx" ] && _ctx_out UserPromptSubmit "$ctx"
   return 0
+}
+
+# hook_post_tool_failure : remembers the failure (scrubbed) for the
+# fail-then-fix link. No output.
+hook_post_tool_failure() {
+  local sdir seg
+  _hook_read
+  sdir="$(nsit_session_dir "${H_SID:-none}")"
+  mkdir -p "$sdir"
+  seg=""
+  [ "$H_TOOL" = Bash ] && seg="$(cmd_segments "$H_SUBJ" | head -1)"
+  jq -nc --arg t "$(nsit_now)" --arg tool "$H_TOOL" --arg s "$H_SUBJ" --arg seg "$seg" --arg e "$H_ERROR" \
+    '{t: $t, tool: $tool, subject: $s, seg: $seg, error_head: ($e | .[0:300]), resolved: false}' |
+    scrub_json >>"$sdir/failures.jsonl"
+  return 0
+}
+
+# Similar commands: the same first word, or a shared token from {second
+# word, a path with "/", the value after --filter / -p / -w}.
+_NSIT_SIMILAR_JQ='
+  def keys: split(" ") | map(select(length > 0)) as $w
+    | {first: ($w[0] // ""),
+       toks: ([$w[1]] + [$w[] | select(test("/"))]
+              + [range(0; ($w | length) - 1) as $i | select($w[$i] | IN("--filter", "-p", "-w")) | $w[$i + 1]])
+             | map(select(. != null and . != ""))};
+  def similar($a; $b): ($a | keys) as $x | ($b | keys) as $y
+    | ($x.first != "" and $x.first == $y.first) or any($x.toks[]; IN($y.toks[]));'
+
+# hook_post_tool (Bash) : clears pending after `nsit add`, offers a
+# fail-then-fix lesson, and re-checks conditions after git operations.
+hook_post_tool() {
+  local sdir segs first f res ctx="" chk
+  _hook_read
+  [ "$H_TOOL" = Bash ] || return 0
+  sdir="$(nsit_session_dir "${H_SID:-none}")"
+  f="$sdir/failures.jsonl"
+  segs="$(cmd_segments "$H_SUBJ")"
+  first="$(printf '%s\n' "$segs" | head -1)"
+  if printf '%s' "$first" | grep -qE '^([^ ]*/)?nsit add( |$)'; then
+    _pending_set "$sdir" '.decision = 0 | .lesson = 0 | del(.fix)'
+    [ -f "$f" ] && jq -c '.resolved = true' "$f" >"$f.$$" && mv "$f.$$" "$f"
+    return 0
+  fi
+  if [ -s "$f" ]; then
+    res="$(jq -s -c --arg cur "$first" "$_NSIT_SIMILAR_JQ"'
+      (to_entries | map(select(.value.resolved | not)) | .[-10:] | reverse
+       | map(select(similar(.value.seg; $cur))) | .[0]) as $hit
+      | if $hit == null then {hit: null, all: .}
+        else {hit: $hit.value, all: (.[$hit.key].resolved = true)} end' "$f")"
+    if [ "$(printf '%s' "$res" | jq -r '.hit != null')" = true ]; then
+      printf '%s' "$res" | jq -c '.all[]' >"$f.$$" && mv "$f.$$" "$f"
+      _pending_set "$sdir" "$(jq -nc --arg a "$(printf '%s' "$res" | jq -r .hit.seg)" --arg b "$(printf '%s' "$first" | scrub_text)" \
+        '".lesson = 1 | .nudged = 0 | .fix = " + ({failed: $a, fixed: $b} | tojson)' -r)"
+      ctx="$(printf '%s' "$res" | jq -r --arg cur "$(printf '%s' "$H_SUBJ" | scrub_text)" '
+        "Earlier `\(.hit.subject)` failed (\(.hit.error_head | .[0:120] | split("\n") | join(" "))); `\($cur)` succeeded. If this is worth keeping, record it as a lesson with nsit add ({\"kind\":\"lesson\", ...} on stdin; see the remember skill)."')"
+    fi
+  fi
+  if printf '%s\n' "$segs" | grep -qE '^git (merge|pull|rebase|checkout|switch|commit)( |$)' && [ -d "$(nsit_store)/memory" ]; then
+    chk="$(check_all | jq -r '[.retired[] | "Retired: \(.id) \"\(.text | split("\n") | join(" "))\" (condition met)."]
+      + [.stale[] | "Stale: \(.id) refers to \(.missing | join(", ")), which no longer exists; propose an update or nsit forget."]
+      | join("\n")')"
+    [ -n "$chk" ] && ctx="${ctx:+$ctx
+}$chk"
+  fi
+  [ -n "$ctx" ] && _ctx_out PostToolUse "$ctx"
+  return 0
+}
+
+# hook_stop : one nudge per prompt for an unrecorded decision or lesson.
+hook_stop() {
+  local sdir p
+  _hook_read
+  [ "$H_STOP_ACTIVE" = true ] && return 0
+  sdir="$(nsit_session_dir "${H_SID:-none}")"
+  [ -f "$sdir/pending.json" ] || return 0
+  p="$(cat "$sdir/pending.json")"
+  [ "$(printf '%s' "$p" | jq -r '((.decision == 1) or (.lesson == 1)) and (.nudged // 0) == 0')" = true ] || return 0
+  _pending_set "$sdir" '.nudged = 1'
+  printf '%s' "$p" | jq -c '{decision: "block",
+    reason: ("Unrecorded "
+      + ([(if .decision == 1 then "decision" else empty end),
+          (if .lesson == 1 then "fail→fix: \(.fix.failed // "?") → \(.fix.fixed // "?")" else empty end)] | join(" and "))
+      + ". Record it with nsit add (see the remember skill), or say it is not worth keeping.")}'
 }

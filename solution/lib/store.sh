@@ -120,7 +120,10 @@ nsit_add_args() {
       --check-pattern) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.pattern = $v')" ;;
       --alternative) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.alternative = $v')" ;;
       --until-merged) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_branch_merged", branch: $v}')" ;;
-      --into) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires.into = $v')" ;;
+      --into)
+        [ "$(printf '%s' "$j" | jq -r '.expires.kind // ""')" = until_branch_merged ] ||
+          { echo "nsit: --into must come after --until-merged" >&2; return 2; }
+        j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires.into = $v')" ;;
       --until-date) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_date", date: $v}')" ;;
       --until-exists) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_file_exists", path: $v}')" ;;
       --until-gone) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_file_gone", path: $v}')" ;;
@@ -132,7 +135,8 @@ nsit_add_args() {
 }
 
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
-# Exits 0, 2 (invalid) or 3 (refused: a secret).
+# Exits 0, 2 (invalid), 3 (refused: a secret) or 5 (it would replace an
+# enforced rule the person has not let go).
 store_add() {
   local in json err paths cpaths res id file root commit author cmp dup old done_ids kept
   in="$(cat)"
@@ -168,6 +172,11 @@ store_add() {
     jq -nc --arg id "$dup" '{id: $id, status: "duplicate", superseded: [], candidates: []}'
     return 0
   fi
+  # An enforced entry this one would replace needs the person's say-so;
+  # without it nothing is written (no contradicting second entry).
+  for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do
+    _may_retire "$old" peek || { _refuse_retire "$old"; return 5; }
+  done
   res="$(with_lock _store_write_new "$json")" || return $?
   id="${res%%	*}"; file="${res#*	}"
   if ! scrub_audit "$file" >/dev/null; then
@@ -196,25 +205,32 @@ store_add() {
 # token_take SDIR ID : uses up one "allow ID" token the person gave in
 # this session. Returns 1 if there is none left. Under the lock, so two
 # parallel calls can't both use one token.
+# FILE (default allow.txt) is retire.txt for "forget ID" tokens.
 _token_take() {
-  local f="$1/allow.txt"
+  local f="$1/${3:-allow.txt}"
   [ -f "$f" ] && grep -qx "$2" "$f" || return 1
   awk -v id="$2" '$0 == id && !d { d = 1; next } { print }' "$f" >"$f.$$" && mv "$f.$$" "$f"
 }
 token_take() { with_lock _token_take "$@"; }
 
-# _may_retire ID : may this process retire or replace entry ID? Entries
-# with enforce "remind" always. An enforced entry, inside a Claude Code
-# session, only with a token the person gave in their own prompt ("allow
-# ID", "forget ID" or /nsit:forget ID), which is used up. Outside a session
-# (the person in their own terminal), always.
+# _may_retire ID [peek] : may this process retire or replace entry ID?
+# Entries with enforce "remind" always. An enforced entry, inside a Claude
+# Code session, only with a retire token the person gave in their own
+# prompt ("forget ID" or /nsit:forget ID), which is used up ("peek" only
+# looks). An "allow ID" token never counts: it lets one call through, not
+# the rule go. Outside a session (the person in their own terminal), always.
 _may_retire() {
-  local enf
+  local enf sdir
   enf="$(store_get "$1" 2>/dev/null | jq -r '.enforce // "remind"')"
   [ "$enf" = remind ] && return 0
   [ -z "${NSIT_SESSION:-}" ] && [ -z "${CLAUDECODE:-}" ] && return 0
   [ -n "${NSIT_SESSION:-}" ] || return 1
-  token_take "$(nsit_session_dir "$NSIT_SESSION")" "$1"
+  sdir="$(nsit_session_dir "$NSIT_SESSION")"
+  if [ "${2:-}" = peek ]; then
+    [ -f "$sdir/retire.txt" ] && grep -qx "$1" "$sdir/retire.txt"
+  else
+    token_take "$sdir" "$1" retire.txt
+  fi
 }
 _refuse_retire() {
   echo "nsit: $1 is an enforced rule; only the person can retire or replace it. Ask them to say \"forget $1\" (or /nsit:forget $1)." >&2

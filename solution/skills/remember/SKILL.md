@@ -62,10 +62,9 @@ nsit add --kind rule --subject package-manager --text 'Use pnpm, never npm.' --w
 Read the JSON it prints:
 - `"status": "duplicate"`: the entry already exists. Say so.
 - `"superseded"`: the old entries the new one replaced. Mention them.
-- `"kept_enforced"`: enforced rules the new entry would replace, which were kept. Only the person can retire one: tell them to say "forget <ID>" if they mean to replace it.
 - `"candidates"`: similar entries. Decide with the person: run `nsit supersede OLD NEW` if the new entry replaces the old one, or `nsit keep A B` if both are meant to stay.
 
-Exit code 2 means the JSON is invalid, and the message names the field. Exit code 3 means the text was a secret, and nothing was stored.
+Exit code 2 means the input is invalid, and the message names the field. Exit code 3 means the text was a secret, and nothing was stored. Exit code 5 means the entry would replace an enforced rule, and nothing was stored: only the person can let that rule go, by saying "forget <ID>".
 
 ## 6. Never store secrets
 

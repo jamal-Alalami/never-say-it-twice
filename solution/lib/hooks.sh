@@ -19,7 +19,9 @@ hook_session_start() {
   d="$(nsit_data)/sessions"
   if [ -n "$sid" ]; then
     mkdir -p "$(nsit_session_dir "$sid")"
-    find "$d" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null
+    # Prune week-old sessions, never this one (a resumed session keeps an
+    # old folder mtime).
+    find "$d" -mindepth 1 -maxdepth 1 -type d -mtime +7 ! -name "$sid" -exec rm -rf {} + 2>/dev/null
   fi
   store="$(nsit_store)"
   [ -d "$store/memory" ] || return 0
@@ -71,21 +73,42 @@ _deny() {
   jq -nc --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
 
-# _touches_nsit RAW SEGMENTS : true if a Bash call reaches into nsit's
-# store, rendered rules or session state other than through nsit or a
-# read-only git command, or plays with the variables nsit relies on.
+# _touches_nsit RAW SEGMENTS : true if a Bash call writes into nsit's
+# store, rendered rules or session state, reads them other than through
+# nsit or a read-only git command, or changes the variables nsit relies on.
 # A guard rail against accidents and shortcuts, not a sandbox.
+_NSIT_PROTECTED='(\.claude/+)?nsit/+(config\.json|memory|history\.jsonl|\.lock)|(\.claude/+)?rules/+nsit|\.claude/+nsit|(allow|retire)\.txt'
 _touches_nsit() {
   local raw="$1" seg base
-  printf '%s' "$raw" | grep -qE '(NSIT_[A-Z_]*|CLAUDE_PLUGIN_DATA|CLAUDECODE)|(^|[^A-Za-z0-9_-])(unset|env[ \t]+-)' && return 0
+  # Setting, exporting or unsetting nsit's variables, or clearing the
+  # environment, in any form. Merely mentioning a name is fine.
+  printf '%s' "$raw" | grep -qE '(^|[^A-Za-z0-9_])(NSIT_[A-Z_]*|CLAUDECODE|CLAUDE_PLUGIN_DATA)=|(^|[;&|( 	])unset[ 	][^;&|]*(NSIT_|CLAUDECODE|CLAUDE_PLUGIN_DATA)|(^|[;&|( 	])env[ 	]+(-[A-Za-z]*[iu]|--ignore-environment|--unset|-([ 	]|$))' && return 0
   base="$(nsit_data_base)"
   printf '%s\n' "$2" | while IFS= read -r seg; do
+    # A redirect into a protected path is a write, whatever the command.
+    printf '%s' "$seg" | grep -qE ">[ 	]*[^ 	]*($_NSIT_PROTECTED)" && exit 3
+    case "$seg" in *">"*"$base"*) exit 3 ;; esac
     case "$seg" in nsit | nsit\ * | git\ add* | git\ status* | git\ diff* | git\ log* | git\ show* | git\ commit*) continue ;; esac
-    case "$seg" in
-      *.claude/nsit* | *.claude/rules/nsit* | *allow.txt* | *"$base"*) exit 3 ;;
-    esac
+    printf '%s' "$seg" | grep -qE "$_NSIT_PROTECTED" && exit 3
+    case "$seg" in *"$base"*) exit 3 ;; esac
   done
   [ $? = 3 ]
+}
+
+# _norm_path PATH : PATH with "." and empty parts removed and ".." resolved.
+_norm_path() {
+  printf '%s' "$1" | awk -F/ '{
+    n = 0
+    for (i = 1; i <= NF; i++) {
+      if ($i == "" || $i == ".") continue
+      if ($i == "..") { if (n > 0) n--; continue }
+      p[++n] = $i
+    }
+    out = ""
+    for (i = 1; i <= n; i++) out = out "/" p[i]
+    if (substr($0, 1, 1) != "/") out = substr(out, 2)
+    printf "%s", out
+  }'
 }
 
 # hook_pre_tool : scoped recall, enforcement and allow-once (§3.3).
@@ -98,10 +121,10 @@ hook_pre_tool() {
   case "$H_TOOL" in
     Edit | Write | MultiEdit | NotebookEdit)
       file=true
-      rel="$H_SUBJ"
+      rel="$(_norm_path "$H_SUBJ")"
       case "$rel" in "$root"/*) rel="${rel#"$root"/}" ;; esac
       case "$rel" in
-        .claude/nsit/* | .claude/rules/nsit/* | "$(nsit_data_base)"/*)
+        .claude/nsit/* | .claude/rules/nsit/* | "$(_norm_path "$(nsit_data_base)")"/*)
           _deny "nsit's files are written only by nsit. Use nsit add to record or replace an entry; to retire one, ask the person to say \"forget <ID>\"."
           return 0 ;;
       esac
@@ -188,18 +211,27 @@ hook_prompt() {
     gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content>"; "") as $p
     | ($shown | split("\n")) as $sh
     | {decision: ($p | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
-       allow: [$p | split("\n")[] | capture("^\\s*((ok|okay|yes|sure|fine)[,.!]?\\s+)?(/nsit:)?(allow|forget)\\s+(?<id>[DRLF]-[0-9]{3})\\b"; "i") | .id | ascii_upcase] | unique,
+       grants: [$p | split("\n")[] | capture("^\\s*((ok|okay|yes|sure|fine)[,.!]?\\s+)?(/nsit:)?(?<verb>allow|forget)\\s+(?<id>[DRLF]-[0-9]{3})\\b"; "i")
+                | {verb: (.verb | ascii_downcase), id: (.id | ascii_upcase)}] | unique,
        topics: [($idx[0] // [])[] | select(.status == "live" and ((.scope.topics // []) | length > 0))
                 | select(.id | IN($sh[]) | not)
                 | select(any(.scope.topics[]; . as $k | $p | test("\\b" + ($k | esc) + "\\b"; "i")))]}')" || return 1
   _pending_set "$sdir" ".decision = $(printf '%s' "$res" | jq '.decision | if . then 1 else 0 end') | .nudged = 0"
   ctx=""
   if [ "$store" = 1 ]; then
-    for id in $(printf '%s' "$res" | jq -r '.allow[]'); do
+    # "allow ID" lets one blocked call through; "forget ID" lets the rule
+    # be retired or replaced. Each token does only its own job.
+    for id in $(printf '%s' "$res" | jq -r '.grants[] | select(.verb == "allow") | .id'); do
       _store_file "$id" >/dev/null || continue
       printf '%s\n' "$id" >>"$sdir/allow.txt"
       history_append allow-granted "$id" "the person said allow $id"
       ctx="${ctx}Allowed once by the person: $id."$'\n'
+    done
+    for id in $(printf '%s' "$res" | jq -r '.grants[] | select(.verb == "forget") | .id'); do
+      _store_file "$id" >/dev/null || continue
+      printf '%s\n' "$id" >>"$sdir/retire.txt"
+      history_append retire-granted "$id" "the person said forget $id"
+      ctx="${ctx}The person asked to retire $id; nsit forget $id (or a replacing nsit add) may now retire it."$'\n'
     done
     printf '%s' "$res" | jq -r '.topics[].id' >>"$sdir/shown.txt"
     export NSIT_BATCH=1

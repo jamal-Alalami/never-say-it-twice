@@ -10,19 +10,26 @@ _nsit_scrub_lib() {
 }
 
 # scrub_env_values : JSON array of values (6+ characters) from the project's
-# .env files, skipping *.example, *.sample and *.template, and plain
-# lower-case words of 12 letters or less (production, development), which
-# appear in ordinary text. Held in memory by
-# the caller only; never written anywhere.
+# .env files, skipping *.example, *.sample and *.template. A plain
+# lower-case word of 12 letters or less (production, development) is
+# skipped too, since it appears in ordinary text, unless its key looks
+# secret (PASS, SECRET, TOKEN, KEY, CREDENTIAL, AUTH, PRIVATE): those
+# values are always redacted. Held in memory by the caller only; never
+# written anywhere.
 scrub_env_values() {
-  local root f
+  local root f tab
   root="$(nsit_root)"
+  tab="$(printf '\t')"
   for f in "$root"/.env "$root"/.env.*; do
     [ -f "$f" ] || continue
     case "$f" in *.example | *.sample | *.template) continue ;; esac
-    sed -n -e 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*//p' "$f"
-  done | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/" |
-    jq -R -s -c 'split("\n") | map(select(length >= 6 and (test("^[a-z]{1,12}$") | not))) | unique'
+    sed -n -e "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=[[:space:]]*/\2$tab/p" "$f"
+  done | jq -R -s -c '
+    split("\n") | map(select(contains("\t")) | split("\t") | {k: .[0], v: (.[1:] | join("\t"))}
+      | .v |= (sub("^\"(?<x>.*)\"\\s*$"; "\(.x)") | sub("^\u0027(?<x>.*)\u0027\\s*$"; "\(.x)"))
+      | select((.v | length) >= 6)
+      | select((.k | test("PASS|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE"; "i")) or (.v | test("^[a-z]{1,12}$") | not))
+      | .v) | unique'
 }
 
 # scrub_text : stdin to stdout, with secrets redacted.

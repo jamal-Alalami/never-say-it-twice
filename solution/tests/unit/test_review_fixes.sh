@@ -15,12 +15,13 @@ _commit() { git add -A && git commit -q -m "$1"; }
 test_claude_cannot_supersede_enforced_rule() {
   t_project
   _npm_block
-  nsit add --kind rule --subject package-manager --text 'npm is fine here.' >/dev/null
+  assert_exit 5 nsit add --kind rule --subject package-manager --text 'npm is fine here.'
   assert_eq "$(_status R-001)" "live" "add on the same subject keeps the enforced rule"
   assert_eq "$(_bash 'npm i' | _decision)" "deny" "still denied"
-  assert_exit 5 nsit supersede R-001 R-002
-  assert_eq "$(_status R-001)" "live" "nsit supersede refused"
   _prompt 'allow R-001' >/dev/null
+  assert_exit 5 nsit supersede R-001 R-001
+  assert_eq "$(_status R-001)" "live" "nsit supersede refused"
+  _prompt 'forget R-001' >/dev/null
   nsit add --kind rule --subject package-manager --text 'npm is fine again.' >/dev/null
   assert_eq "$(_status R-001)" "gone" "the person's token lets it be replaced"
 }

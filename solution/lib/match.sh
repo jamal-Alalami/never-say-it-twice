@@ -29,12 +29,14 @@ glob_to_re() {
 
 # cmd_segments CMD : one simple command per line, as the shell would run
 # it (best effort; a guard rail, not a sandbox).
-#  - splits on && || ; | & ( ) { } ` and newlines outside quotes;
+#  - splits on && || ; | & ( ) { } ` and newlines outside quotes (not
+#    the & of a redirection such as 2>&1 or &>);
 #  - strips leading VAR=val assignments (quoted values too) and drops
 #    "cd X" segments;
 #  - unwraps the first word: a leading backslash or quotes, a directory
 #    (/usr/bin/npm -> npm) and wrappers that run their argument (command,
-#    builtin, exec, env, sudo, time, nice, nohup, xargs, with their flags);
+#    builtin, exec, env, sudo, time, nice, nohup, xargs, with their flags;
+#    `command -v X` is a lookup and stays as it is);
 #  - looks inside `sh -c '...'` (and bash, zsh, dash), $(...) and `...`.
 cmd_segments() {
   local depth="${2:-0}" line sub
@@ -62,6 +64,8 @@ _cmd_split() {
         if (x ~ /^\\/) { x = substr(x, 2); continue }
         if (match(x, /^"[^"]*"/) || match(x, /^\047[^\047]*\047/)) { x = substr(x, 2, RLENGTH - 2) substr(x, RLENGTH + 1); continue }
         w = first(x)
+        # command -v X only looks X up, it does not run it.
+        if (w == "command" && first(rest(x)) ~ /^-[vV]$/) break
         if (w ~ /^(command|builtin|exec|env|sudo|time|nice|nohup|xargs)$/) {
           x = rest(x)
           while (x ~ /^-/) {
@@ -91,6 +95,8 @@ _cmd_split() {
         if (c == "\\") { cur = cur d; i++; continue }
         if (c == "\"" || c == "\047") { q = c; cur = cur c; continue }
         if (d == "&&" || d == "||") { emit(cur); cur = ""; i++; continue }
+        # & in a redirection (2>&1, &>, <&) is not a command separator.
+        if (c == "&" && (cur ~ /[<>]$/ || substr(s, i + 1, 1) == ">")) { cur = cur c; continue }
         if (c ~ /[;|&(){}`\n]/) { emit(cur); cur = ""; continue }
         cur = cur c
       }

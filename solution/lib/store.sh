@@ -168,7 +168,9 @@ nsit_tidy() {
   h="$(nsit_store)/history.jsonl"
   keeps='[]'
   [ -f "$h" ] && keeps="$(jq -s -c 'map(select(.ev == "keep") | [.id, .detail] | sort)' "$h")"
-  store_list live | jq -c --argjson keeps "$keeps" "$_NSIT_JQ_DEFS"'
+  local stale
+  stale="$(store_list stale | jq -c 'map({id, text})')"
+  store_list live | jq -c --argjson keeps "$keeps" --argjson stale "$stale" "$_NSIT_JQ_DEFS"'
     . as $l
     | [range(0; length) as $i | range($i + 1; length) as $j | [$l[$i], $l[$j]]] as $pairs
     | {duplicates: [$pairs[] | {a: .[0].id, b: .[1].id, similarity: similarity(.[0].text; .[1].text)}
@@ -176,7 +178,7 @@ nsit_tidy() {
                     | select(([.a, .b] | sort) as $p | any($keeps[]; . == $p) | not)],
        contradictions: [$pairs[] | select(.[0].subject != null and .[0].subject == .[1].subject)
                         | {a: .[0].id, b: .[1].id, subject: .[0].subject}],
-       stale: [],
+       stale: $stale,
        unused: [$l[] | select(.last_used == null and ((.at | fromdateiso8601) < (now - 30 * 86400))) | {id, text}],
        no_check: [$l[] | select(.kind == "rule" and .check == null) | {id, text}]}'
 }

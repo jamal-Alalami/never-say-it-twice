@@ -1,0 +1,113 @@
+# Expiry conditions and anchors (Job 2). Everything here is read-only git
+# and file tests; no git means "unknown" for the git kinds, never an error.
+
+_git() { git -C "$(nsit_root)" "$@" 2>/dev/null; }
+_has_git() { _git rev-parse --git-dir >/dev/null; }
+
+# _default_branch : origin's HEAD branch, else the current branch.
+_default_branch() {
+  local b
+  b="$(_git symbolic-ref --short refs/remotes/origin/HEAD)" && { printf '%s\n' "${b#origin/}"; return; }
+  _git rev-parse --abbrev-ref HEAD
+}
+
+# cond_met EXPIRES_JSON [CAPTURE_COMMIT] : true | false | unknown.
+# CAPTURE_COMMIT (the entry's .commit) keeps history from before the rule
+# from counting: a branch already contained in it, or an older commit
+# message, does not end the rule.
+cond_met() {
+  local e="$1" since="${2:-}" kind v root into tip
+  kind="$(printf '%s' "$e" | jq -r '.kind // "manual"')"
+  root="$(nsit_root)"
+  case "$kind" in
+    manual) echo false ;;
+    until_date)
+      v="$(printf '%s' "$e" | jq -r '.date // empty')"
+      [ -z "$v" ] && { echo unknown; return; }
+      [ "$(date -u +%Y-%m-%d)" \> "$v" ] || [ "$(date -u +%Y-%m-%d)" = "$v" ] && echo true || echo false ;;
+    until_file_exists | until_file_gone)
+      v="$(printf '%s' "$e" | jq -r '.path // empty')"
+      [ -z "$v" ] && { echo unknown; return; }
+      if [ -e "$root/$v" ]; then
+        [ "$kind" = until_file_exists ] && echo true || echo false
+      else
+        [ "$kind" = until_file_gone ] && echo true || echo false
+      fi ;;
+    until_branch_merged)
+      _has_git || { echo unknown; return; }
+      v="$(printf '%s' "$e" | jq -r '.branch // empty')"
+      [ -z "$v" ] && { echo unknown; return; }
+      into="$(printf '%s' "$e" | jq -r '.into // empty')"
+      [ -z "$into" ] && into="$(_default_branch)"
+      tip="$(_git rev-parse --verify -q "refs/heads/$v^{commit}" || _git rev-parse --verify -q "refs/remotes/origin/$v^{commit}")"
+      if [ -n "$tip" ]; then
+        [ "$v" = "$into" ] && { echo unknown; return; }
+        if [ -n "$since" ] && _git merge-base --is-ancestor "$tip" "$since"; then echo false; return; fi
+        _git merge-base --is-ancestor "$tip" "$into" && echo true || echo false
+      else
+        [ -n "$(_git log -1 --format=%H -E --grep="Merge.*$v" "$into")" ] && echo true || echo false
+      fi ;;
+    until_commit_matches)
+      _has_git || { echo unknown; return; }
+      v="$(printf '%s' "$e" | jq -r '.pattern // empty')"
+      [ -z "$v" ] && { echo unknown; return; }
+      if [ -n "$since" ] && _git rev-parse --verify -q "$since^{commit}" >/dev/null; then
+        [ -n "$(_git log -1 --format=%H -E --grep="$v" "$since..HEAD")" ] && echo true || echo false
+      else
+        [ -n "$(_git log -1 --format=%H -E --grep="$v")" ] && echo true || echo false
+      fi ;;
+    *) echo unknown ;;
+  esac
+}
+
+# anchors_missing ANCHORS_JSON : JSON array of the anchors not found.
+# A plain string is a path from the root; "sym:<text>" is searched in the
+# project's files, leaving out nsit's own files and CLAUDE.md.
+anchors_missing() {
+  local root a s
+  root="$(nsit_root)"
+  printf '%s' "${1:-[]}" | jq -r '.[]? | strings' | while IFS= read -r a; do
+    case "$a" in
+      sym:*)
+        s="${a#sym:}"
+        if _has_git; then
+          _git grep -qF --untracked -e "$s" -- . ':(exclude).claude/nsit' ':(exclude).claude/rules/nsit' ':(exclude)CLAUDE.md' || printf '%s\n' "$a"
+        else
+          grep -rqF --exclude-dir=.git --exclude-dir=nsit --exclude=CLAUDE.md -e "$s" "$root" 2>/dev/null || printf '%s\n' "$a"
+        fi ;;
+      *) [ -e "$root/$a" ] || printf '%s\n' "$a" ;;
+    esac
+  done | jq -R -s -c 'split("\n") | map(select(length > 0))'
+}
+
+anchors_ok() { [ "$(anchors_missing "$1")" = "[]" ] && echo true || echo false; }
+
+# check_all : retire met conditions, mark stale / unstale by anchors, then
+# re-render. Prints {retired:[{id,text,why}], stale:[{id,text,missing}], unstale:[ids]}.
+check_all() {
+  local entries e id status met missing retired="[]" stale="[]" unstale="[]"
+  entries="$(store_list | jq -c '.[] | select(.status == "live" or .status == "stale")')"
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    id="$(printf '%s' "$e" | jq -r .id)"
+    status="$(printf '%s' "$e" | jq -r .status)"
+    met="$(cond_met "$(printf '%s' "$e" | jq -c '.expires // {}')" "$(printf '%s' "$e" | jq -r '.commit // empty')")"
+    if [ "$met" = true ]; then
+      store_set "$id" '.status = "retired"' retire "condition met: $(printf '%s' "$e" | jq -r .expires.kind)"
+      retired="$(printf '%s' "$retired" | jq -c --argjson e "$e" '. + [$e | {id, text, why}]')"
+      continue
+    fi
+    missing="$(anchors_missing "$(printf '%s' "$e" | jq -c '.anchors // []')")"
+    if [ "$status" = live ] && [ "$missing" != "[]" ]; then
+      store_set "$id" '.status = "stale"' stale "missing: $(printf '%s' "$missing" | jq -r 'join(", ")')"
+      stale="$(printf '%s' "$stale" | jq -c --argjson e "$e" --argjson m "$missing" '. + [$e | {id, text, missing: $m}]')"
+    elif [ "$status" = stale ] && [ "$missing" = "[]" ]; then
+      store_set "$id" '.status = "live"' unstale "anchors found again"
+      unstale="$(printf '%s' "$unstale" | jq -c --arg id "$id" '. + [$id]')"
+    fi
+  done <<EOF2
+$entries
+EOF2
+  render_all
+  jq -nc --argjson r "$retired" --argjson s "$stale" --argjson u "$unstale" '{retired: $r, stale: $s, unstale: $u}'
+}

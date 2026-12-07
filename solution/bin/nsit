@@ -6,7 +6,7 @@ set -u
 
 NSIT_HOME="$(cd "$(dirname "$0")/.." && pwd)"
 export NSIT_HOME
-for _lib in common json lock scrub match store render; do . "$NSIT_HOME/lib/$_lib.sh"; done
+for _lib in common json lock scrub match store render cond; do . "$NSIT_HOME/lib/$_lib.sh"; done
 
 usage() {
   echo "usage: nsit <command> [args]" >&2
@@ -30,5 +30,6 @@ case "${1:-}" in
   keep) shift; nsit_keep "$@" ;;
   tidy) nsit_tidy ;;
   render) render_all ;;
+  check) check_all ;;
   *) usage; exit 2 ;;
 esac

@@ -108,7 +108,8 @@ _cmd_split() {
 # $subj (command, or file path relative to the root), $segs (newline-
 # separated segments), $file (true for file tools), $allowed / $shown
 # (newline-separated ids), $block_after (config default).
-# Output: {deny, allowed, remind, recall}, each a list of entries.
+# Output: {deny, allowed, remind, recall, touched, hit_ids}, or nothing
+# when no entry is touched.
 _NSIT_MATCH_JQ='
   def re($p): . as $s | try test($p) catch false;
   def tools: .check.tools // (if .check.tool then [.check.tool] else null end)
@@ -136,4 +137,5 @@ _NSIT_MATCH_JQ='
      touched: ([$hits[].id] + (if $file then [] else
        [$live[] | select((.scope.commands // []) | length > 0)
         | select(any(.scope.commands[]; . as $p | any($sg[]; re($p)))) | .id] end) | unique),
-     hit_ids: [$hits[].id]}'
+     hit_ids: [$hits[].id]}
+  | if (.touched | length) == 0 then empty else . end'

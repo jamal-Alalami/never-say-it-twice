@@ -1,6 +1,17 @@
 # Hook handlers. Each reads the hook's JSON on stdin and prints the hook's
 # JSON output, or nothing. They are only ever run through nsit_hook_guard.
 
+# Shared jq definitions for the text hooks show Claude:
+#   one      : text on one line;
+#   fit($b)  : cut to $b characters;
+#   check_lines($c) : the "Retired" and "Stale" lines for a check_all result.
+_NSIT_TEXT_JQ='
+  def one: split("\n") | join(" ");
+  def fit($b): if length > $b then .[0:($b - 1)] + "…" else . end;
+  def check_lines($c):
+    [$c.retired[] | "Retired: \(.id) \"\(.text | one)\" (condition met)."]
+    + [$c.stale[] | "Stale: \(.id) refers to \(.missing | join(", ")), which no longer exists; propose an update or nsit forget."];'
+
 # _ctx_out EVENT TEXT : the additionalContext output for EVENT.
 _ctx_out() {
   jq -nc --arg e "$1" --arg c "$2" '{hookSpecificOutput: {hookEventName: $e, additionalContext: $c}}'
@@ -27,12 +38,10 @@ hook_session_start() {
   [ -d "$store/memory" ] || return 0
   check="$(check_all)"
   budget="$(nsit_config session_budget)"
-  ctx="$(store_list | jq -r --argjson c "$check" --arg sid "$sid" --arg src "$src" --argjson budget "$budget" '
-    def one: split("\n") | join(" ");
+  ctx="$(store_list | jq -r --argjson c "$check" --arg sid "$sid" --arg src "$src" --argjson budget "$budget" "$_NSIT_TEXT_JQ"'
     ([.[] | select(.status == "live")] | length) as $n
     | ["nsit project memory: \($n) live entries. Project-wide ones are in CLAUDE.md and scoped ones are shown when they apply, so ordinary work needs no lookup."]
-      + [$c.retired[] | "Retired: \(.id) \"\(.text | one)\" (condition met)."]
-      + [$c.stale[] | "Stale: \(.id) refers to \(.missing | join(", ")), which no longer exists; propose an update or nsit forget."]
+      + check_lines($c)
       + (if $src == "compact" and $sid != "" then
            [.[] | select(.status == "live" and .session == $sid) | "Recorded this session: \(.id) \(.text | one)"]
          else [] end)
@@ -55,7 +64,8 @@ _pending_set() {
   printf '%s' "$cur" | jq -c "$2" >"$f.$$" && mv "$f.$$" "$f"
 }
 
-# _hook_read : reads hook stdin into globals H_TOOL, H_SID, H_SUBJ, H_PROMPT
+# _hook_read : reads hook stdin into globals H_TOOL, H_SID, H_SUBJ, H_PROMPT,
+# H_ERROR and H_STOP_ACTIVE
 # with one jq (NUL-separated, so newlines in commands survive).
 _hook_read() {
   local in
@@ -113,7 +123,7 @@ _norm_path() {
 
 # hook_pre_tool : scoped recall, enforcement and allow-once (§3.3).
 hook_pre_tool() {
-  local root sdir file=false rel segs idx res allowed="" shown="" ctx deny id now
+  local root sdir file=false rel segs idx res allowed="" shown="" ctx deny id now lost
   _hook_read
   root="$(nsit_root)"
   [ -d "$(nsit_store)/memory" ] || return 0
@@ -148,7 +158,7 @@ hook_pre_tool() {
   res="$(jq -c --arg tool "$H_TOOL" --arg subj "$rel" --arg segs "$segs" --argjson file "$file" \
     --arg allowed "$allowed" --arg shown "$shown" --argjson block_after "$(nsit_config block_after)" \
     "$_NSIT_MATCH_JQ" "$idx")" || return 1
-  [ "$(printf '%s' "$res" | jq -r '.touched | length')" = 0 ] && return 0
+  [ -n "$res" ] || return 0
 
   # Record the hits: violations for checks, last_used for everything.
   now="$(nsit_now)"
@@ -179,18 +189,16 @@ hook_pre_tool() {
       + " If this case is an exception, ask the person; they can reply \"allow \(.id)\" to let one call through."] | join(" ")')"
   if [ -n "$deny" ]; then
     for id in $(printf '%s' "$res" | jq -r '.deny[].id'); do history_append deny "$id" ""; done
-    jq -nc --arg r "$deny" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+    _deny "$deny"
     return 0
   fi
   mkdir -p "$sdir"
   printf '%s' "$res" | jq -r '.recall[].id' >>"$sdir/shown.txt"
-  ctx="$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" '
-    def one: .text | split("\n") | join(" ");
-    ([.allowed[] | "Allowed once by the person: \(.id) \(one)."]
-     + [.remind[] | "Project rule \(.id): \(one) Why: \(.why)."
+  ctx="$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" "$_NSIT_TEXT_JQ"'
+    ([.allowed[] | "Allowed once by the person: \(.id) \(.text | one)."]
+     + [.remind[] | "Project rule \(.id): \(.text | one) Why: \(.why)."
         + (if .check.alternative then " Use instead: \(.check.alternative)." else "" end)]
-     + [.recall[] | "Project memory \(.id): \(one) Why: \(.why)."]) | join("\n")
-    | if length > $b then .[0:($b - 1)] + "…" else . end')"
+     + [.recall[] | "Project memory \(.id): \(.text | one) Why: \(.why)."]) | join("\n") | fit($b)')"
   [ -n "$ctx" ] && _ctx_out PreToolUse "$ctx"
   return 0
 }
@@ -237,10 +245,10 @@ hook_prompt() {
     export NSIT_BATCH=1
     for id in $(printf '%s' "$res" | jq -r '.topics[].id'); do store_set "$id" ".last_used = \"$(nsit_now)\"" ""; done
   fi
-  ctx="$ctx$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" '
-    [.topics[] | "Project memory \(.id): \(.text | split("\n") | join(" ")) Why: \(.why)."]
+  ctx="$ctx$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" "$_NSIT_TEXT_JQ"'
+    [.topics[] | "Project memory \(.id): \(.text | one) Why: \(.why)."]
     + (if .decision then ["This message may state a project decision; the remember skill records decisions with who, when and why."] else [] end)
-    | join("\n") | if length > $b then .[0:($b - 1)] + "…" else . end')"
+    | join("\n") | fit($b)')"
   ctx="${ctx%$'\n'}"
   [ -n "$ctx" ] && _ctx_out UserPromptSubmit "$ctx"
   return 0
@@ -302,9 +310,7 @@ hook_post_tool() {
     fi
   fi
   if printf '%s\n' "$segs" | grep -qE '^git (merge|pull|rebase|checkout|switch|commit)( |$)' && [ -d "$(nsit_store)/memory" ]; then
-    chk="$(check_all | jq -r '[.retired[] | "Retired: \(.id) \"\(.text | split("\n") | join(" "))\" (condition met)."]
-      + [.stale[] | "Stale: \(.id) refers to \(.missing | join(", ")), which no longer exists; propose an update or nsit forget."]
-      | join("\n")')"
+    chk="$(check_all | jq -r "$_NSIT_TEXT_JQ"'. as $c | check_lines($c) | join("\n")')"
     [ -n "$chk" ] && ctx="${ctx:+$ctx
 }$chk"
   fi

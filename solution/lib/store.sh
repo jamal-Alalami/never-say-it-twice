@@ -102,43 +102,48 @@ _store_write_new() {
 # A brace-free form: Claude Code refuses JSON in a command line. Repeatable:
 # --path --command --topic --anchor --check-tool --check-path.
 nsit_add_args() {
-  local j='{}' flag val key
+  local j='{}' flag val expr
   while [ $# -gt 0 ]; do
     flag="$1"
     [ $# -ge 2 ] || { echo "nsit: $flag needs a value" >&2; return 2; }
     val="$2"; shift 2
     case "$flag" in
-      --kind | --text | --why | --subject | --enforce)
-        key="${flag#--}"; j="$(printf '%s' "$j" | jq -c --arg k "$key" --arg v "$val" '.[$k] = $v')" ;;
-      --said-by) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.said_by = $v')" ;;
-      --block-after) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.block_after = ($v | tonumber? // $v)')" ;;
-      --path | --command | --topic)
-        key="${flag#--}s"; j="$(printf '%s' "$j" | jq -c --arg k "$key" --arg v "$val" '.scope[$k] += [$v]')" ;;
-      --anchor) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.anchors += [$v]')" ;;
-      --check-tool) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.tools += [$v]')" ;;
-      --check-path) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.paths += [$v]')" ;;
-      --check-pattern) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.pattern = $v')" ;;
-      --alternative) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.check.alternative = $v')" ;;
-      --until-merged) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_branch_merged", branch: $v}')" ;;
+      --kind | --text | --why | --subject | --enforce) expr=".${flag#--} = \$v" ;;
+      --said-by) expr='.said_by = $v' ;;
+      --block-after) expr='.block_after = ($v | tonumber? // $v)' ;;
+      --path | --command | --topic) expr=".scope.${flag#--}s += [\$v]" ;;
+      --anchor) expr='.anchors += [$v]' ;;
+      --check-tool) expr='.check.tools += [$v]' ;;
+      --check-path) expr='.check.paths += [$v]' ;;
+      --check-pattern) expr='.check.pattern = $v' ;;
+      --alternative) expr='.check.alternative = $v' ;;
+      --until-merged) expr='.expires = {kind: "until_branch_merged", branch: $v}' ;;
       --into)
         [ "$(printf '%s' "$j" | jq -r '.expires.kind // ""')" = until_branch_merged ] ||
           { echo "nsit: --into must come after --until-merged" >&2; return 2; }
-        j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires.into = $v')" ;;
-      --until-date) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_date", date: $v}')" ;;
-      --until-exists) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_file_exists", path: $v}')" ;;
-      --until-gone) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_file_gone", path: $v}')" ;;
-      --until-commit) j="$(printf '%s' "$j" | jq -c --arg v "$val" '.expires = {kind: "until_commit_matches", pattern: $v}')" ;;
+        expr='.expires.into = $v' ;;
+      --until-date) expr='.expires = {kind: "until_date", date: $v}' ;;
+      --until-exists) expr='.expires = {kind: "until_file_exists", path: $v}' ;;
+      --until-gone) expr='.expires = {kind: "until_file_gone", path: $v}' ;;
+      --until-commit) expr='.expires = {kind: "until_commit_matches", pattern: $v}' ;;
       *) echo "nsit: unknown option $flag" >&2; return 2 ;;
     esac
+    j="$(printf '%s' "$j" | jq -c --arg v "$val" "$expr")" || return 2
   done
   printf '%s\n' "$j"
+}
+
+# _globs_re JSON JQPATH : the globs at JQPATH as a JSON array of regexes.
+_globs_re() {
+  printf '%s' "$1" | jq -r "$2 // [] | .[] | strings" | while IFS= read -r p; do glob_to_re "$p"; done |
+    jq -R -s -c 'split("\n") | map(select(length > 0))'
 }
 
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
 # Exits 0, 2 (invalid), 3 (refused: a secret) or 5 (it would replace an
 # enforced rule the person has not let go).
 store_add() {
-  local in json err paths cpaths res id file root commit author cmp dup old done_ids kept
+  local in json err paths cpaths res id file root commit author cmp dup old
   in="$(cat)"
   printf '%s' "$in" | jq -e 'type == "object"' >/dev/null 2>&1 || { echo "nsit: the entry must be a JSON object" >&2; return 2; }
   json="$(printf '%s' "$in" | scrub_json)" || return 2
@@ -152,10 +157,8 @@ store_add() {
   root="$(nsit_root)"
   commit="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || true)"
   author="$(git -C "$root" config user.name 2>/dev/null || true)"
-  paths="$(printf '%s' "$json" | jq -r '.scope.paths // [] | .[] | strings' | while IFS= read -r p; do glob_to_re "$p"; done |
-    jq -R -s -c 'split("\n") | map(select(length > 0))')"
-  cpaths="$(printf '%s' "$json" | jq -r '.check.paths // [] | .[] | strings' | while IFS= read -r p; do glob_to_re "$p"; done |
-    jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  paths="$(_globs_re "$json" .scope.paths)"
+  cpaths="$(_globs_re "$json" .check.paths)"
   json="$(printf '%s' "$json" | jq -c --arg at "$(nsit_now)" --arg c "$commit" --arg a "$author" \
     --arg s "${NSIT_SESSION:-}" --argjson re "$paths" --argjson cre "$cpaths" '
       def nn: if . == "" then null else . end;
@@ -172,10 +175,11 @@ store_add() {
     jq -nc --arg id "$dup" '{id: $id, status: "duplicate", superseded: [], candidates: []}'
     return 0
   fi
-  # An enforced entry this one would replace needs the person's say-so;
-  # without it nothing is written (no contradicting second entry).
+  # An enforced entry this one would replace needs the person's say-so
+  # (the token is used up here); without it nothing is written, so there is
+  # never a contradicting second entry.
   for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do
-    _may_retire "$old" peek || { _refuse_retire "$old"; return 5; }
+    _may_retire "$old" || { _refuse_retire "$old"; return 5; }
   done
   res="$(with_lock _store_write_new "$json")" || return $?
   id="${res%%	*}"; file="${res#*	}"
@@ -186,26 +190,16 @@ store_add() {
     return 3
   fi
   history_append add "$id" "$(printf '%s' "$json" | jq -r '.text | split("\n")[0] | .[0:80]')"
-  done_ids=""; kept=""
-  for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do
-    if _may_retire "$old"; then
-      _store_supersede "$old" "$id" && done_ids="$done_ids $old"
-    else
-      _refuse_retire "$old"; kept="$kept $old"
-    fi
-  done
+  for old in $(printf '%s' "$cmp" | jq -r '.supersede[]'); do _store_supersede "$old" "$id"; done
   store_index >/dev/null
   render_all
-  printf '%s' "$cmp" | jq -c --arg id "$id" --arg d "$done_ids" --arg k "$kept" '
-    {id: $id, status: "live", superseded: ($d | split(" ") | map(select(. != ""))),
-     candidates: (.candidates + ($k | split(" ") | map(select(. != ""))))}
-    + (if $k != "" then {kept_enforced: ($k | split(" ") | map(select(. != "")))} else {} end)'
+  printf '%s' "$cmp" | jq -c --arg id "$id" '{id: $id, status: "live", superseded: .supersede, candidates: .candidates}'
 }
 
-# token_take SDIR ID : uses up one "allow ID" token the person gave in
-# this session. Returns 1 if there is none left. Under the lock, so two
+# token_take SDIR ID [FILE] : uses up one token the person gave in this
+# session: FILE is allow.txt ("allow ID", the default) or retire.txt
+# ("forget ID"). Returns 1 if there is none left. Under the lock, so two
 # parallel calls can't both use one token.
-# FILE (default allow.txt) is retire.txt for "forget ID" tokens.
 _token_take() {
   local f="$1/${3:-allow.txt}"
   [ -f "$f" ] && grep -qx "$2" "$f" || return 1
@@ -213,24 +207,19 @@ _token_take() {
 }
 token_take() { with_lock _token_take "$@"; }
 
-# _may_retire ID [peek] : may this process retire or replace entry ID?
-# Entries with enforce "remind" always. An enforced entry, inside a Claude
-# Code session, only with a retire token the person gave in their own
-# prompt ("forget ID" or /nsit:forget ID), which is used up ("peek" only
-# looks). An "allow ID" token never counts: it lets one call through, not
-# the rule go. Outside a session (the person in their own terminal), always.
+# _may_retire ID : may this process retire or replace entry ID? Entries
+# with enforce "remind" always. An enforced entry, inside a Claude Code
+# session, only with a retire token the person gave in their own prompt
+# ("forget ID" or /nsit:forget ID), which is used up. An "allow ID" token
+# never counts: it lets one call through, not the rule go. Outside a
+# session (the person in their own terminal), always.
 _may_retire() {
-  local enf sdir
+  local enf
   enf="$(store_get "$1" 2>/dev/null | jq -r '.enforce // "remind"')"
   [ "$enf" = remind ] && return 0
   [ -z "${NSIT_SESSION:-}" ] && [ -z "${CLAUDECODE:-}" ] && return 0
   [ -n "${NSIT_SESSION:-}" ] || return 1
-  sdir="$(nsit_session_dir "$NSIT_SESSION")"
-  if [ "${2:-}" = peek ]; then
-    [ -f "$sdir/retire.txt" ] && grep -qx "$1" "$sdir/retire.txt"
-  else
-    token_take "$sdir" "$1" retire.txt
-  fi
+  token_take "$(nsit_session_dir "$NSIT_SESSION")" "$1" retire.txt
 }
 _refuse_retire() {
   echo "nsit: $1 is an enforced rule; only the person can retire or replace it. Ask them to say \"forget $1\" (or /nsit:forget $1)." >&2

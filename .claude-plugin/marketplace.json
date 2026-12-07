@@ -1,11 +1,13 @@
 {
   "name": "never-say-it-twice",
-  "owner": { "name": "Your name" },
+  "owner": {
+    "name": "Jimy Al Alami"
+  },
   "plugins": [
     {
       "name": "nsit",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Project memory for Claude Code: decisions with who, when and why, scoped, expiring, and enforced when they keep getting broken."
     }
   ]
 }

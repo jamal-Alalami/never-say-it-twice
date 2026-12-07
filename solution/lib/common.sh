@@ -28,7 +28,15 @@ _nsit_hash() {
 
 # Per-machine state, outside the project: <data>/projects/<hash of root>.
 nsit_data_base() { printf '%s\n' "${NSIT_DATA:-${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/nsit}}"; }
-nsit_data() { printf '%s/projects/%s\n' "$(nsit_data_base)" "$(_nsit_hash "$(nsit_root)")"; }
+nsit_data() {
+  local r
+  r="$(nsit_root)"
+  # Cached per root for the life of the process (hooks call this often).
+  if [ "${_NSIT_DATA_ROOT:-}" = "$r|$(nsit_data_base)" ] && [ -n "${_NSIT_DATA_DIR:-}" ]; then
+    printf '%s\n' "$_NSIT_DATA_DIR"; return
+  fi
+  printf '%s/projects/%s\n' "$(nsit_data_base)" "$(_nsit_hash "$r")"
+}
 nsit_session_dir() { printf '%s/sessions/%s\n' "$(nsit_data)" "$1"; }
 
 nsit_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -70,7 +78,9 @@ nsit_hook_guard() {
     [ -n "$cwd" ] && [ -d "$cwd" ] && cd "$cwd" 2>/dev/null
   fi
   [ "$(nsit_config enabled)" = false ] && exit 0
-  log="$(nsit_data)/nsit.log"
+  _NSIT_DATA_DIR="$(nsit_data)"; _NSIT_DATA_ROOT="$(nsit_root)|$(nsit_data_base)"
+  export _NSIT_DATA_DIR _NSIT_DATA_ROOT
+  log="$_NSIT_DATA_DIR/nsit.log"
   mkdir -p "$(nsit_data)" 2>/dev/null
   rc=0
   out="$(printf '%s' "$input" | "$fn" 2>"$log.err.$$")" || rc=$?

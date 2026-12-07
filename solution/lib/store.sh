@@ -52,7 +52,7 @@ _NSIT_VALIDATE='
   if (type != "object") then "the entry must be a JSON object"
   elif ((.kind // "") | IN("decision", "rule", "lesson", "fact") | not) then "kind must be decision, rule, lesson or fact"
   elif ((.text | type) != "string") or ((.text | gsub("\\s"; "")) == "") then "text is required"
-  elif ((.enforce // "remind") | type != "string" or (test("^(remind|block|block_after_[0-9]+)$") | not)) then "enforce must be remind, block or block_after_N"
+  elif ((.enforce // "remind") | type != "string" or (test("^(remind|block|block_after|block_after_[0-9]+)$") | not)) then "enforce must be remind, block, block_after or block_after_N"
   elif ((.enforce // "remind") != "remind") and ((.check.pattern // null) == null) and ((.check.paths // null) == null)
     then "enforce other than remind needs check.pattern or check.paths"
   elif ((.expires.kind // "manual") | IN("manual", "until_date", "until_branch_merged", "until_file_exists", "until_file_gone", "until_commit_matches") | not)
@@ -101,7 +101,7 @@ _store_write_new() {
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
 # Exits 0, 2 (invalid) or 3 (refused: a secret).
 store_add() {
-  local in json err paths res id file root commit author cmp dup old
+  local in json err paths cpaths res id file root commit author cmp dup old
   in="$(cat)"
   printf '%s' "$in" | jq -e 'type == "object"' >/dev/null 2>&1 || { echo "nsit: the entry must be a JSON object" >&2; return 2; }
   json="$(printf '%s' "$in" | scrub_json)" || return 2
@@ -117,13 +117,16 @@ store_add() {
   author="$(git -C "$root" config user.name 2>/dev/null || true)"
   paths="$(printf '%s' "$json" | jq -r '.scope.paths // [] | .[] | strings' | while IFS= read -r p; do glob_to_re "$p"; done |
     jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  cpaths="$(printf '%s' "$json" | jq -r '.check.paths // [] | .[] | strings' | while IFS= read -r p; do glob_to_re "$p"; done |
+    jq -R -s -c 'split("\n") | map(select(length > 0))')"
   json="$(printf '%s' "$json" | jq -c --arg at "$(nsit_now)" --arg c "$commit" --arg a "$author" \
-    --arg s "${NSIT_SESSION:-}" --argjson re "$paths" '
+    --arg s "${NSIT_SESSION:-}" --argjson re "$paths" --argjson cre "$cpaths" '
       def nn: if . == "" then null else . end;
       . + {status: "live", at: $at, commit: ($c | nn), session: ($s | nn), author: ($a | nn),
            said_by: (.said_by // "user"), why: (.why // "unknown"), expires: (.expires // {kind: "manual"}),
            violations: 0, enforce: (.enforce // "remind"), superseded_by: null}
-      | .scope = ((.scope // {}) + {path_re: $re})')"
+      | .scope = ((.scope // {}) + {path_re: $re})
+      | if .check != null then .check += {path_re: $cre} else . end')"
   mkdir -p "$(_nsit_mem)"
   cmp="$(_store_compare "$json")" && [ -n "$cmp" ] || { echo "nsit: could not compare with existing entries" >&2; return 1; }
   dup="$(printf '%s' "$cmp" | jq -r '.duplicate // empty')"
@@ -198,9 +201,9 @@ store_index() {
   mem="$(_nsit_mem)"
   mkdir -p "$(dirname "$idx")"
   n=0
-  [ -d "$mem" ] && n="$(find "$mem" -name '[DRLF]-*.md' -type f | wc -l | tr -d ' ')"
+  for f in "$mem"/[DRLF]-*.md; do [ -f "$f" ] && n=$((n + 1)); done
   have=-1
-  [ -f "$idx" ] && have="$(jq length "$idx" 2>/dev/null || echo -1)"
+  [ -f "$idx" ] && [ -f "$idx.count" ] && read -r have <"$idx.count"
   if [ "$have" != "$n" ] || { [ -d "$mem" ] && [ -n "$(find "$mem" -name '*.md' -newer "$idx" 2>/dev/null | head -1)" ]; }; then
     if [ "$n" = 0 ]; then
       echo '[]' >"$idx.tmp.$$"
@@ -216,6 +219,7 @@ store_index() {
         | sort_by(.id)' >"$idx.tmp.$$"
     fi
     mv "$idx.tmp.$$" "$idx"
+    printf '%s\n' "$n" >"$idx.count.$$" && mv "$idx.count.$$" "$idx.count"
   fi
   printf '%s\n' "$idx"
 }
@@ -230,7 +234,7 @@ store_set() {
   local f
   f="$(_store_file "$1")" || return 4
   with_lock _store_set "$f" "$2" || return $?
-  history_append "$3" "$1" "${4:-}"
+  [ -n "${3:-}" ] && history_append "$3" "$1" "${4:-}"
   # NSIT_BATCH=1: the caller re-indexes and re-renders once at the end.
   [ "${NSIT_BATCH:-}" = 1 ] && return 0
   store_index >/dev/null

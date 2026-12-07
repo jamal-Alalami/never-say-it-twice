@@ -30,5 +30,8 @@ case "${1:-}" in
   tidy) nsit_tidy ;;
   render) render_all ;;
   check) check_all ;;
+  allow)
+    echo 'Only the person can allow a blocked rule: ask them to say "allow <ID>".' >&2
+    exit 5 ;;
   *) usage; exit 2 ;;
 esac

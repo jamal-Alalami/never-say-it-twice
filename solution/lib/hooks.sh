@@ -43,3 +43,106 @@ hook_session_start() {
     | join("\n")')"
   _ctx_out SessionStart "$ctx"
 }
+
+# _hook_read : reads hook stdin into globals H_TOOL, H_SID, H_SUBJ, H_PROMPT
+# with one jq (NUL-separated, so newlines in commands survive).
+_hook_read() {
+  local in
+  in="$(cat)"
+  {
+    IFS= read -r -d '' H_TOOL; IFS= read -r -d '' H_SID
+    IFS= read -r -d '' H_SUBJ; IFS= read -r -d '' H_PROMPT
+  } < <(printf '%s' "$in" | jq -j '(.tool_name // ""), "\u0000", (.session_id // ""), "\u0000",
+      (.tool_input.command // .tool_input.file_path // ""), "\u0000", (.prompt // ""), "\u0000"')
+}
+
+# hook_pre_tool : scoped recall, enforcement and allow-once (§3.3).
+hook_pre_tool() {
+  local root sdir file=false rel segs idx res allowed="" shown="" ctx deny id now
+  _hook_read
+  root="$(nsit_root)"
+  [ -d "$(nsit_store)/memory" ] || return 0
+  sdir="$(nsit_session_dir "${H_SID:-none}")"
+  case "$H_TOOL" in
+    Edit | Write | MultiEdit | NotebookEdit)
+      file=true
+      rel="$H_SUBJ"
+      case "$rel" in "$root"/*) rel="${rel#"$root"/}" ;; esac
+      case "$rel" in
+        .claude/nsit/* | .claude/rules/nsit/*)
+          _ctx_out PreToolUse "Files under .claude/nsit are written by nsit; use nsit add/forget."
+          return 0 ;;
+      esac
+      segs="" ;;
+    Bash)
+      rel="$H_SUBJ"
+      segs="$(cmd_segments "$H_SUBJ")"
+      if printf '%s\n' "$segs" | grep -qE '(^|/)nsit allow( |$)'; then
+        jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+          permissionDecisionReason: "Only the person can allow a blocked rule: ask them to say \"allow <ID>\"."}}'
+        return 0
+      fi ;;
+    *) return 0 ;;
+  esac
+  [ -f "$sdir/allow.txt" ] && allowed="$(cat "$sdir/allow.txt")"
+  [ -f "$sdir/shown.txt" ] && shown="$(cat "$sdir/shown.txt")"
+  idx="$(store_index)"
+  res="$(jq -c --arg tool "$H_TOOL" --arg subj "$rel" --arg segs "$segs" --argjson file "$file" \
+    --arg allowed "$allowed" --arg shown "$shown" --argjson block_after "$(nsit_config block_after)" \
+    "$_NSIT_MATCH_JQ" "$idx")" || return 1
+  [ "$(printf '%s' "$res" | jq -r '.touched | length')" = 0 ] && return 0
+
+  # Record the hits: violations for checks, last_used for everything.
+  now="$(nsit_now)"
+  export NSIT_BATCH=1
+  for id in $(printf '%s' "$res" | jq -r '.hit_ids[]'); do
+    store_set "$id" ".violations = ((.violations // 0) + 1) | .last_used = \"$now\"" violation "$(printf '%s' "$H_SUBJ" | head -1 | cut -c1-120)"
+  done
+  for id in $(printf '%s' "$res" | jq -r '.touched - .hit_ids | .[]'); do
+    store_set "$id" ".last_used = \"$now\"" ""
+  done
+
+  deny="$(printf '%s' "$res" | jq -r '[.deny[] | "Blocked by project rule \(.id) (\(.said_by), \(.at[0:10])): \(.text | split("\n") | join(" ")) Why: \(.why)."
+      + (if .check.alternative then " Use instead: \(.check.alternative)." else "" end)
+      + " If this case is an exception, ask the person; they can reply \"allow \(.id)\" to let one call through."] | join(" ")')"
+  if [ -n "$deny" ]; then
+    for id in $(printf '%s' "$res" | jq -r '.deny[].id'); do history_append deny "$id" ""; done
+    jq -nc --arg r "$deny" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+    return 0
+  fi
+  # Allowed once: consume each token used.
+  for id in $(printf '%s' "$res" | jq -r '.allowed[].id'); do
+    grep -vx "$id" "$sdir/allow.txt" >"$sdir/allow.txt.$$" || true
+    mv "$sdir/allow.txt.$$" "$sdir/allow.txt"
+    history_append allow "$id" "allowed once by the person"
+  done
+  mkdir -p "$sdir"
+  printf '%s' "$res" | jq -r '.recall[].id' >>"$sdir/shown.txt"
+  ctx="$(printf '%s' "$res" | jq -r --argjson b "$(nsit_config inject_budget)" '
+    def one: .text | split("\n") | join(" ");
+    ([.allowed[] | "Allowed once by the person: \(.id) \(one)."]
+     + [.remind[] | "Project rule \(.id): \(one) Why: \(.why)."
+        + (if .check.alternative then " Use instead: \(.check.alternative)." else "" end)]
+     + [.recall[] | "Project memory \(.id): \(one) Why: \(.why)."]) | join("\n")
+    | if length > $b then .[0:($b - 1)] + "…" else . end')"
+  [ -n "$ctx" ] && _ctx_out PreToolUse "$ctx"
+  return 0
+}
+
+# hook_prompt : the person's own words. "allow R-012" writes a one-call
+# allow token (the only way a block is lifted). Task 9 adds topic recall.
+hook_prompt() {
+  local sdir ids id
+  _hook_read
+  [ -d "$(nsit_store)/memory" ] || return 0
+  ids="$(printf '%s' "$H_PROMPT" | jq -R -s -r '[scan("(?i)\\ballow ([DRLF]-[0-9]{3})\\b")[0] | ascii_upcase] | unique | .[]')"
+  [ -z "$ids" ] && return 0
+  sdir="$(nsit_session_dir "${H_SID:-none}")"
+  mkdir -p "$sdir"
+  for id in $ids; do
+    _store_file "$id" >/dev/null || continue
+    printf '%s\n' "$id" >>"$sdir/allow.txt"
+    history_append allow_token "$id" "the person said allow $id"
+  done
+  return 0
+}

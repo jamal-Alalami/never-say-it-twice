@@ -299,10 +299,13 @@ hook_post_tool() {
     res="$(jq -s -c --arg cur "$first" "$_NSIT_SIMILAR_JQ"'
       (to_entries | map(select(.value.resolved | not)) | .[-10:] | reverse
        | map(select(similar(.value.seg; $cur))) | .[0]) as $hit
-      | if $hit == null then {hit: null, all: .}
-        else {hit: $hit.value, all: (.[$hit.key].resolved = true)} end' "$f")"
-    if [ "$(printf '%s' "$res" | jq -r '.hit != null')" = true ]; then
+      | if $hit == null then {hit: null, write: false}
+        else {write: true, all: (.[$hit.key].resolved = true),
+              # The same command working on a retry is a flaky failure, not a fix.
+              hit: (if $hit.value.seg == $cur then null else $hit.value end)} end' "$f")"
+    [ "$(printf '%s' "$res" | jq -r .write)" = true ] &&
       printf '%s' "$res" | jq -c '.all[]' >"$f.$$" && mv "$f.$$" "$f"
+    if [ "$(printf '%s' "$res" | jq -r '.hit != null')" = true ]; then
       _pending_set "$sdir" "$(jq -nc --arg a "$(printf '%s' "$res" | jq -r .hit.seg)" --arg b "$(printf '%s' "$first" | scrub_text)" \
         '".lesson = 1 | .nudged = 0 | .fix = " + ({failed: $a, fixed: $b} | tojson)' -r)"
       ctx="$(printf '%s' "$res" | jq -r --arg cur "$(printf '%s' "$H_SUBJ" | scrub_text)" '

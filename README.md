@@ -4,13 +4,17 @@ A Claude Code plugin that gives Claude a project memory. Tell Claude something o
 
 ```
 > We use pnpm, never npm, because the lockfile is pnpm's.
-  Saved as R-001: Use pnpm, never npm. It blocks commands that start with npm.
+  nsit · saved R-001: Use pnpm, never npm.
 
 (next week, a new session)
 > Run npm install.
-  Blocked by project rule R-001 (user, 2026-12-08): Use pnpm, never npm.
-  Why: the lockfile is pnpm's. Use instead: pnpm.
+  nsit · blocked `npm install` (R-001: Use pnpm, never npm.)
+  Blocked by project rule R-001: Use pnpm, never npm.
+    Why: the lockfile is pnpm's (Sam Lee, 8 Dec 2026)
+    Use instead: pnpm
 ```
+
+The `nsit ·` lines are notices nsit shows you directly, so you always see what it saved, replaced, retired or blocked, whatever Claude says about it.
 
 Each entry keeps who said it, when, and why. It shows up only where it applies, it ends when its condition is met, and it is enforced if it keeps getting broken. nsit is bash and jq, runs locally, makes no network calls, and never stores a secret.
 
@@ -84,7 +88,7 @@ ${CLAUDE_PLUGIN_DATA}/projects/<hash>/            per-machine cache, outside the
 | Settings (optional) | `.claude/nsit/config.json` | Yes |
 | Path-scoped rules | `.claude/rules/nsit/<id>.md` | Yes (they are regenerated from the entries anyway) |
 | Project-wide entries | `CLAUDE.md`, only between `<!-- nsit:begin -->` and `<!-- nsit:end -->` | Yes |
-| Index, log, and per-session state: rules already shown, one-time allows, pending decisions, failed commands | `${CLAUDE_PLUGIN_DATA}/projects/<hash>/`, or `$NSIT_DATA` if set | No: it lives outside the project. Session folders older than 7 days are pruned. |
+| Index, log, and per-session state: rules already shown, events already announced, one-time allows, pending decisions, failed commands | `${CLAUDE_PLUGIN_DATA}/projects/<hash>/`, or `$NSIT_DATA` if set | No: it lives outside the project. Session folders older than 7 days are pruned. |
 
 nsit writes nothing anywhere else.
 - **Your lines are safe.** Lines in `CLAUDE.md` outside the markers are never touched. If the markers are malformed, nsit leaves the file alone and says so.
@@ -133,6 +137,24 @@ All optional, in `.claude/nsit/config.json`:
 | `/nsit:allow <id>` | Lets one blocked call through. Only you can run it. |
 
 The plugin's `bin/` is on Claude's PATH, so the same actions are also `nsit <command>` in a shell: `add`, `recall`, `history`, `forget`, `supersede`, `keep`, `tidy`, `check`, `render` and `audit`. In your own terminal, outside Claude Code, they work without asking.
+
+### What you see
+
+Output is written for people. `nsit recall` groups entries by kind and says where each applies, when it ends and what it blocks:
+
+```
+Rules (2)
+  R-001  Use pnpm, never npm.
+         why: the lockfile is pnpm's · Sam Lee, 8 Dec 2026
+         blocks matching Bash calls · use instead: pnpm
+  R-002  Never edit an existing migration; add a new one instead.
+         why: shipped migrations are replayed in production · Sam Lee, 8 Dec 2026
+         only in migrations/** · until redesign is merged into main
+```
+
+`nsit add` answers with a sentence (`Saved R-001 (rule): …`), `nsit tidy` with one section per problem and a suggested command for each item, and `nsit history` with one dated line per event. In a terminal the ids and headings are bold and the details dim; set `NO_COLOR=1` to turn that off. Inside Claude Code the output is always plain. `add`, `recall`, `tidy` and `history` take `--json` for scripts.
+
+While you work, nsit shows a short `nsit · …` notice in the transcript when it saves, replaces, retires or blocks something, when an entry goes stale, and when it takes your `allow` or `forget`. Each event is shown once per session, at most five at a time.
 
 ### Blocking and overriding
 

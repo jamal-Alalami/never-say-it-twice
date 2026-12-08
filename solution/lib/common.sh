@@ -82,13 +82,29 @@ nsit_hook_guard() {
   export _NSIT_DATA_DIR _NSIT_DATA_ROOT
   log="$_NSIT_DATA_DIR/nsit.log"
   mkdir -p "$(nsit_data)" 2>/dev/null
+  local sid before=0 note h base merged
+  sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)"
+  h="$(nsit_store)/history.jsonl"
+  [ -f "$h" ] && before="$(wc -l <"$h" | tr -d ' ')"
   rc=0
   out="$(printf '%s' "$input" | "$fn" 2>"$log.err.$$")" || rc=$?
+  [ "$rc" = 0 ] || out=""
+  # Tell the person what nsit just did (saved, replaced, retired, blocked…)
+  # with a systemMessage: additionalContext reaches only Claude. If this
+  # fails, the hook's own output still goes out unchanged.
+  note="$(nsit_notices "$sid" "$before" 2>>"$log.err.$$")" || note=""
+  if [ -n "$note" ]; then
+    base="$out"
+    [ -n "$base" ] || base='{}'
+    merged="$(printf '%s' "$base" | jq -c --arg m "$note" \
+      '.systemMessage = (if .systemMessage then .systemMessage + "\n" + $m else $m end)' 2>>"$log.err.$$")" &&
+      [ -n "$merged" ] && out="$merged"
+  fi
   if [ -s "$log.err.$$" ] || [ "$rc" != 0 ]; then
     { printf '%s %s exit %s\n' "$(nsit_now)" "$fn" "$rc"; cat "$log.err.$$"; } | scrub_text >>"$log" 2>/dev/null
   fi
   rm -f "$log.err.$$"
-  [ "$rc" = 0 ] && [ -n "$out" ] && printf '%s\n' "$out"
+  [ -n "$out" ] && printf '%s\n' "$out"
   exit 0
 }
 

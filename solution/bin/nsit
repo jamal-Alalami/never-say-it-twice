@@ -6,7 +6,10 @@ set -u
 
 NSIT_HOME="$(cd "$(dirname "$0")/.." && pwd)"
 export NSIT_HOME
-for _lib in common json lock scrub match store render cond hooks; do . "$NSIT_HOME/lib/$_lib.sh"; done
+# Colour only for a person at a terminal: decided here, while stdout is still ours.
+NSIT_TTY=0
+[ -t 1 ] && NSIT_TTY=1
+for _lib in common json lock scrub match store render cond show hooks; do . "$NSIT_HOME/lib/$_lib.sh"; done
 
 usage() {
   echo "usage: nsit <command> [args]" >&2
@@ -23,18 +26,24 @@ case "${1:-}" in
   audit) nsit_audit ;;
   add)
     shift
-    if [ $# -gt 0 ]; then
-      _j="$(nsit_add_args "$@")" || exit 2
-      printf '%s' "$_j" | store_add
+    # --json (anywhere) prints the raw result instead of a sentence.
+    _json=0; _args=()
+    for _a in "$@"; do [ "$_a" = --json ] && _json=1 || _args+=("$_a"); done
+    if [ ${#_args[@]} -gt 0 ]; then
+      _j="$(nsit_add_args "${_args[@]}")" || exit 2
+      _out="$(printf '%s' "$_j" | store_add)" || exit $?
     else
-      store_add
-    fi ;;
+      _out="$(store_add)" || exit $?
+    fi
+    if [ "$_json" = 1 ]; then printf '%s\n' "$_out"; else show_add "$_out"; fi ;;
   recall) shift; nsit_recall "$@" ;;
   forget) shift; nsit_forget "$@" ;;
   history) shift; nsit_history "$@" ;;
   supersede) shift; nsit_supersede "$@" ;;
   keep) shift; nsit_keep "$@" ;;
-  tidy) nsit_tidy ;;
+  tidy)
+    _t="$(nsit_tidy)" || exit $?
+    if [ "${2:-}" = --json ]; then printf '%s\n' "$_t"; else show_tidy "$_t"; fi ;;
   render) render_all ;;
   check) check_all ;;
   allow)

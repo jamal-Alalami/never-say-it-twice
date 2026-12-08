@@ -125,7 +125,7 @@ check_all() {
     status="$(printf '%s' "$e" | jq -r .status)"
     met="$(cond_met "$(printf '%s' "$e" | jq -c '.expires // {}')" "$(printf '%s' "$e" | jq -r '.commit // empty')")"
     if [ "$met" = true ]; then
-      store_set "$id" '.status = "retired"' retire "condition met: $(printf '%s' "$e" | jq -r .expires.kind)"
+      store_set "$id" '.status = "retired"' retire "condition met: $(printf '%s' "$e" | jq -r "$_NSIT_SHOW_JQ"'[ends][0] // .expires.kind')"
       retired="$(printf '%s' "$retired" | jq -c --argjson e "$e" '. + [$e | {id, text, why}]')"
       continue
     fi

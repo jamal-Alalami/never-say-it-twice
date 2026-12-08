@@ -1,7 +1,7 @@
 # Tests for lib/store.sh and the add / recall / forget / history commands.
 
 _mix() { local s=""; while [ ${#s} -lt "$1" ]; do s="${s}aB3"; done; printf '%s' "${s:0:$1}"; }
-_add() { printf '%s' "$1" | nsit add; }
+_add() { printf '%s' "$1" | nsit add --json; }
 _file_of() { ls .claude/nsit/memory/"$1"-*.md 2>/dev/null | head -1; }
 _meta() { . "$SOLUTION/lib/common.sh"; . "$SOLUTION/lib/json.sh"; fm_read "$(_file_of "$1")"; }
 
@@ -134,7 +134,7 @@ test_recall_and_forget() {
   _add '{"kind":"rule","text":"Tabs for Go"}' >/dev/null
   local r
   r="$(nsit recall pnpm)"
-  assert_contains "$r" "R-001 [rule] Use pnpm, never npm" "listed"
+  assert_contains "$r" "R-001  Use pnpm, never npm" "listed"
   assert_contains "$r" "why: lockfile" "with why"
   assert_not_contains "$r" "R-002" "query filters"
   nsit forget R-001 >/dev/null

@@ -38,7 +38,7 @@ test_prompt_allow_token() {
   _add '{"kind":"rule","text":"three other things"}'
   assert_contains "$(_prompt 'allow R-003 once' | _ctx)" "Allowed once by the person: R-003."
   assert_eq "$(cat "$(_sdir)/allow.txt")" "R-003"
-  assert_contains "$(nsit history R-003)" "allow-granted"
+  assert_contains "$(nsit history R-003)" "allow given"
 }
 
 test_prompt_no_false_hint() {

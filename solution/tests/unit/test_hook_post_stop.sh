@@ -74,7 +74,7 @@ test_stop_blocks_once() {
   local o
   o="$(_stop)"
   assert_eq "$(printf '%s' "$o" | jq -r .decision)" "block"
-  assert_contains "$(printf '%s' "$o" | jq -r .reason)" "Unrecorded decision"
+  assert_contains "$(printf '%s' "$o" | jq -r .reason)" "project decision that is not recorded"
   assert_eq "$(_stop)" "" "second stop quiet"
 }
 
@@ -82,7 +82,7 @@ test_stop_names_the_fix() {
   t_project
   _fail "npm test" "Exit code 1" >/dev/null
   _ok "pnpm test" >/dev/null
-  assert_contains "$(_stop | jq -r .reason)" "fail→fix: npm test → pnpm test"
+  assert_contains "$(_stop | jq -r .reason)" '`npm test` failed and then `pnpm test` worked'
 }
 
 # Break caught: an endless stop loop.

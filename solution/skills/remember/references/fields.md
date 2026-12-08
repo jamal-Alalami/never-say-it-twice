@@ -32,7 +32,7 @@ An entry with no `paths`, `commands` or `topics` is project-wide. It goes in the
 | `--block-after N` | the threshold for `--enforce block_after` |
 | `--until-merged B` (then `--into MAIN` if needed), `--until-date D`, `--until-exists P`, `--until-gone P`, `--until-commit RE` | `expires` |
 
-`nsit add` with no flags reads the same fields as one JSON object on stdin, for scripts.
+`nsit add` with no flags reads the same fields as one JSON object on stdin, for scripts. Add `--json` to get the result as JSON (`id`, `status`, `superseded`, `candidates`) instead of sentences.
 
 ## Expiry: phrase → kind
 

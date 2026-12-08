@@ -43,9 +43,9 @@ test_deny_reason_contents() {
   _npm_rule block
   local r
   r="$(_bash 'npm i' | _reason)"
-  assert_contains "$r" "Blocked by project rule R-001 (user, "
+  assert_contains "$r" "Blocked by project rule R-001: "
   assert_contains "$r" "Why: npm breaks the workspace lockfile"
-  assert_contains "$r" "Use instead: pnpm."
+  assert_contains "$r" "Use instead: pnpm"
   assert_contains "$r" '"allow R-001"'
   assert_not_contains "$r" "nsit allow"
 }

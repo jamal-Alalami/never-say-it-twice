@@ -66,7 +66,7 @@ test_anchor_missing_marks_stale() {
   assert_eq "$(nsit check | jq -c .stale)" '[]' "present"
   mkdir settings && git mv config/app.yml settings/app.yml
   assert_eq "$(nsit check | jq -c '.stale[0] | [.id, .missing]')" '["F-001",["config/app.yml"]]' "stale"
-  assert_eq "$(nsit tidy | jq -r '.stale[0].id')" "F-001" "tidy lists it"
+  assert_eq "$(nsit tidy --json | jq -r '.stale[0].id')" "F-001" "tidy lists it"
   git mv settings/app.yml config/app.yml
   assert_eq "$(nsit check | jq -c .unstale)" '["F-001"]' "back"
   assert_eq "$(nsit recall --json | jq -r '.[0].status')" "live"

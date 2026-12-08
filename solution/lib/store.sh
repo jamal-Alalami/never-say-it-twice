@@ -346,7 +346,7 @@ nsit_recall() {
     | map(select(. as $e | ([$e.id, $e.kind, $e.text, $e.why] | map(tostring) | join(" ") | ascii_downcase) as $h
                  | all($w[]; . as $t | $h | contains($t))))')"
   if [ "$json" = 1 ]; then printf '%s\n' "$list"; return 0; fi
-  printf '%s' "$list" | jq -r '.[] | "\(.id) [\(.kind)] \(.text | split("\n") | join(" ")) — why: \(.why) (\(.said_by), \(.at[0:10]))"'
+  printf '%s' "$list" | show_entries "$(nsit_colors)" "$(nsit_config block_after)" "$q"
 }
 
 # nsit forget ID [--reason TEXT]
@@ -360,10 +360,18 @@ nsit_forget() {
   echo "retired $id"
 }
 
-# nsit history [ID]
+# nsit history [--json] [ID] : the last 50 events (for ID, or for all);
+# --json gives every one, as JSON lines.
 nsit_history() {
-  local h
+  local h json=0 id=""
+  while [ $# -gt 0 ]; do
+    case "$1" in --json) json=1 ;; *) id="$1" ;; esac
+    shift
+  done
   h="$(nsit_store)/history.jsonl"
-  [ -f "$h" ] || return 0
-  jq -r --arg id "${1:-}" 'select($id == "" or .id == $id) | "\(.at) \(.ev) \(.id // "-") \(.detail)"' "$h"
+  if [ "$json" = 1 ]; then
+    [ -f "$h" ] && jq -c --arg id "$id" 'select($id == "" or .id == $id)' "$h"
+    return 0
+  fi
+  { [ -f "$h" ] && jq -c --arg id "$id" 'select($id == "" or .id == $id)' "$h" | tail -50; } | show_history "$id"
 }

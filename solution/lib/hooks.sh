@@ -186,11 +186,15 @@ hook_pre_tool() {
     [ -n "$lost" ] && res="$(printf '%s' "$res" | jq -c --arg l "$lost" '($l | split(" ") | map(select(. != ""))) as $L
       | .deny = [.allowed[] | select(.id | IN($L[]))] | .allowed = [.allowed[] | select(.id | IN($L[]) | not)]')"
   fi
-  deny="$(printf '%s' "$res" | jq -r '[.deny[] | "Blocked by project rule \(.id) (\(.said_by), \(.at[0:10])): \(.text | split("\n") | join(" ")) Why: \(.why)."
-      + (if .check.alternative then " Use instead: \(.check.alternative)." else "" end)
-      + " If this case is an exception, ask the person; they can reply \"allow \(.id)\" to let one call through."] | join(" ")')"
+  deny="$(printf '%s' "$res" | jq -r "$_NSIT_SHOW_JQ"'[.deny[] | ["Blocked by project rule \(.id): \(.text | one)",
+      "  Why: \(.why) (\(who), \(.at | day))",
+      (.check.alternative // empty | "  Use instead: \(.)"),
+      "  If this case is an exception, ask the person; they can reply \"allow \(.id)\" to let one call through."]
+      | join("\n")] | join("\n\n")')"
   if [ -n "$deny" ]; then
-    for id in $(printf '%s' "$res" | jq -r '.deny[].id'); do history_append deny "$id" ""; done
+    for id in $(printf '%s' "$res" | jq -r '.deny[].id'); do
+      history_append deny "$id" "$(printf '%s' "$H_SUBJ" | head -1 | cut -c1-120)"
+    done
     _deny "$deny"
     return 0
   fi
@@ -339,8 +343,7 @@ hook_stop() {
   [ "$(printf '%s' "$p" | jq -r '((.decision == 1) or (.lesson == 1)) and (.nudged // 0) == 0')" = true ] || return 0
   _pending_set "$sdir" '.nudged = 1'
   printf '%s' "$p" | jq -c '{decision: "block",
-    reason: ("Unrecorded "
-      + ([(if .decision == 1 then "decision" else empty end),
-          (if .lesson == 1 then "fail→fix: \(.fix.failed // "?") → \(.fix.fixed // "?")" else empty end)] | join(" and "))
-      + ". Record it with nsit add (see the remember skill), or say it is not worth keeping.")}'
+    reason: (([(if .decision == 1 then "The person'"'"'s message seems to state a project decision that is not recorded yet." else empty end),
+               (if .lesson == 1 then "`\(.fix.failed // "?")` failed and then `\(.fix.fixed // "?")` worked; that may be worth keeping as a lesson." else empty end)]
+              | join(" ")) + " Record it with nsit add (see the remember skill), or tell the person why it is not worth keeping.")}'
 }

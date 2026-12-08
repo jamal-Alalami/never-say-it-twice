@@ -1,6 +1,6 @@
-# Tests for supersede-on-add, duplicate detection and `nsit tidy` (Job 5).
+# Tests for supersede-on-add, duplicate detection and `nsit tidy --json` (Job 5).
 
-_add() { printf '%s' "$1" | nsit add; }
+_add() { printf '%s' "$1" | nsit add --json; }
 
 # Break caught: a changed decision leaves both the old and new rule live, so
 # Claude gets told two opposite things.
@@ -41,9 +41,9 @@ test_keep_suppresses_candidate() {
   t_project
   _add '{"kind":"rule","text":"Run tests with pnpm vitest"}' >/dev/null
   _add '{"kind":"rule","text":"Always run vitest tests through pnpm in CI"}' >/dev/null
-  assert_eq "$(nsit tidy | jq '.duplicates | length')" "1" "pair suggested before keep"
+  assert_eq "$(nsit tidy --json | jq '.duplicates | length')" "1" "pair suggested before keep"
   nsit keep R-002 R-001 >/dev/null
-  assert_eq "$(nsit tidy | jq '.duplicates | length')" "0" "pair gone after keep"
+  assert_eq "$(nsit tidy --json | jq '.duplicates | length')" "0" "pair gone after keep"
 }
 
 # Break caught: a rule that can only remind is reported as enforceable.
@@ -51,7 +51,7 @@ test_tidy_reports_no_check() {
   t_project
   _add '{"kind":"rule","text":"Use pnpm"}' >/dev/null
   _add '{"kind":"rule","text":"No force pushes","check":{"pattern":"git push .*--force"}}' >/dev/null
-  assert_eq "$(nsit tidy | jq -c '.no_check | map(.id)')" '["R-001"]'
+  assert_eq "$(nsit tidy --json | jq -c '.no_check | map(.id)')" '["R-001"]'
 }
 
 # Break caught: two live entries on one subject are not flagged.
@@ -59,5 +59,5 @@ test_tidy_reports_contradictions() {
   t_project
   _add '{"kind":"rule","subject":"pkg","text":"Use pnpm","scope":{"paths":["web/**"]}}' >/dev/null
   _add '{"kind":"rule","subject":"pkg","text":"Use yarn","scope":{"paths":["api/**"]}}' >/dev/null
-  assert_eq "$(nsit tidy | jq -c '.contradictions | map([.a,.b])')" '[["R-001","R-002"]]'
+  assert_eq "$(nsit tidy --json | jq -c '.contradictions | map([.a,.b])')" '[["R-001","R-002"]]'
 }

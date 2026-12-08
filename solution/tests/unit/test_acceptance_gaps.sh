@@ -30,7 +30,7 @@ test_rule_without_check_never_blocks() {
   for c in 'npm i' 'npm test' 'pnpm i'; do
     assert_eq "$(_bash "$c" | _decision)" "" "$c"
   done
-  assert_eq "$(nsit tidy | jq -c '.no_check | map(.id)')" '["R-001"]' "tidy suggests a check"
+  assert_eq "$(nsit tidy --json | jq -c '.no_check | map(.id)')" '["R-001"]' "tidy suggests a check"
 }
 
 # Gap 4 (S2.4): a retired path or topic entry still reaches the context.
@@ -57,7 +57,7 @@ test_tidy_lists_duplicates_stale_and_unused() {
   _plant F-002-old.md '{"id":"F-002","kind":"fact","status":"live","why":"w","said_by":"user","at":"2020-01-01T00:00:00Z","expires":{"kind":"manual"}}' 'The API lives in api/.'
   nsit check >/dev/null
   local t
-  t="$(nsit tidy)"
+  t="$(nsit tidy --json)"
   assert_eq "$(printf '%s' "$t" | jq -c '.duplicates | map([.a, .b])')" '[["R-001","R-002"]]' "duplicates"
   assert_eq "$(printf '%s' "$t" | jq -c '.stale | map(.id)')" '["F-001"]' "stale"
   assert_eq "$(printf '%s' "$t" | jq -c '.unused | map(.id)')" '["F-002"]' "unused"
@@ -81,7 +81,7 @@ test_recall_shows_who_when_why() {
   local r
   r="$(nsit recall zod)"
   assert_contains "$r" "why: strict types"
-  assert_contains "$r" "(user, $(date -u +%Y-%m-%d))" "who and when"
+  assert_contains "$r" "Test User, $(date -u +%e | tr -d ' ') $(LC_ALL=C date -u '+%b %Y')" "who and when"
 }
 
 # Gap 12 (S4.3): a flaky command that works on retry becomes a lesson.

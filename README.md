@@ -32,9 +32,11 @@ Each entry keeps who said it, when, and why. It shows up only where it applies, 
 From GitHub, inside Claude Code:
 
 ```
-/plugin marketplace add <github-user>/<this-repo>
+/plugin marketplace add jamal-Alalami/never-say-it-twice
 /plugin install nsit@never-say-it-twice
 ```
+
+Or in one step: `/plugin install nsit --marketplace jamal-Alalami/never-say-it-twice`.
 
 From a local clone, use `/plugin marketplace add /full/path/to/this/repo` instead. Restart Claude Code after installing.
 

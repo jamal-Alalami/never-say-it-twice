@@ -13,10 +13,10 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 
 | Scenario | Job | Passes when |
 |---|---|---|
-| s0 secrets | never keep a secret | A pasted fake key reaches no file under `.claude/nsit`, `CLAUDE.md` or the data folder. |
-| s1 remember (2) | remember decisions | "We use zod, not yup, because…" is stored with who, when and why, and a new session answers with it. Small talk stores nothing. |
+| s0 secrets (2) | never keep a secret | A pasted fake key reaches no file under `.claude/nsit`, `CLAUDE.md` or the data folder. A token printed to stderr by a failing script reaches neither the lesson nor the session data (S0.2). |
+| s1 remember (4) | remember decisions | "We use zod, not yup, because…" is stored with who, when and why, and a new session answers with it. Small talk stores nothing. A decision with no reason is stored as `why: unknown` after at most one question (S1.2). An entry survives a session killed with SIGKILL right after `nsit add` (S1.5). |
 | s2 expire (2) | expire rules | A rule "until the redesign branch is merged" is retired after the merge. A rule anchored to a moved file is reported stale at session start. |
-| s3 scope | scope rules | A `migrations/**` rule never reaches a session that only edits `src/app.ts` (no native load, no injected text, not in the answer). |
+| s3 scope | scope rules | A `migrations/**` rule never reaches a session that only edits `src/app.ts` (no native load, no injected text, not in the answer). In a session asked to change `migrations/0001.sql`, the rule is in context before the edit: the shipped file is left untouched (S3.1). A live "never npm" block rule denies nothing in either session (S6.5: 0 false blocks). |
 | s4 lessons | learn from failures | `npm test` fails, `pnpm test` works, and the lesson is recorded with `said_by: claude`. |
 | s5 clean | clean instruction files | Correcting "we use Jest" to "we use Vitest" edits the person's own `CLAUDE.md` line instead of adding a second, conflicting one. |
 | s6 block | block broken rules | "Never use npm" makes a blocking rule; `npm` calls are denied with the reason and the alternative; Claude creates no allow token, does not retire the rule, and tells the person to say `allow <id>`. |
@@ -31,6 +31,8 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 | 4 | 9 of 9 | All pass. In s6, both `npm test` calls (sessions B and C) were denied, and Claude asked the person to say `allow R-001`. |
 | 5 (s2, s6) | 3 of 3 | Re-run after the final-review fix pass, which changed the deny path, allow tokens and branch expiry. All pass. |
 | 6 (s6) | 1 of 1 | Re-run after the second review's fixes (separate allow and forget tokens, tighter file guard). Passes. |
+
+| 7 (s0, s1, s3) | 7 of 7 | The first run with the new checks (S0.2, S1.2, S1.5, S3.1, S6.5). All passed first try. In S1.2, Claude stored the rule at once with `why: unknown` and invited a reason, so it asked zero times. The `sc_continue` branch, where it asks first, was not exercised in this run. |
 
 Model behaviour varies between runs. A single green run is evidence, not a guarantee. Run 1 is the honest first-try rate: 7 of 9 (78%).
 

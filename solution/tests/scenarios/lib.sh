@@ -31,6 +31,52 @@ sc_claude() {
   jq -r 'select(.type == "result") | .result // empty' "$SC_LAST"
 }
 
+# sc_continue PROMPT : the next turn of the last session (--continue).
+sc_continue() {
+  SC_N=$((SC_N + 1))
+  SC_LAST="$SC_LOGS/$SC_N.jsonl"
+  ( unset NSIT_PROJECT NSIT_SESSION CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA CLAUDE_CODE_PLUGIN_DIRS
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ENABLE_CLAUDEAI_MCP_SERVERS=false \
+      claude -p --continue --setting-sources project,local --plugin-dir "$SOLUTION" \
+      --allowedTools "${SC_ALLOWED[@]}" --max-turns 25 \
+      --output-format stream-json --verbose "$1" </dev/null >"$SC_LAST" 2>"$SC_LAST.err" ) || true
+  jq -r 'select(.type == "result") | .result // empty' "$SC_LAST"
+}
+
+# sc_claude_killed PROMPT JQ_FILTER [SECONDS] : a session that is killed
+# (SIGKILL, no Stop hook) as soon as a line of its stream matches the jq
+# filter. Returns 1 if the filter never matched before the time ran out.
+sc_claude_killed() {
+  SC_N=$((SC_N + 1))
+  SC_LAST="$SC_LOGS/$SC_N.jsonl"
+  : >"$SC_LAST"
+  ( unset NSIT_PROJECT NSIT_SESSION CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA CLAUDE_CODE_PLUGIN_DIRS
+    export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ENABLE_CLAUDEAI_MCP_SERVERS=false
+    exec claude -p --setting-sources project,local --plugin-dir "$SOLUTION" \
+      --allowedTools "${SC_ALLOWED[@]}" --max-turns 25 \
+      --output-format stream-json --verbose "$1" </dev/null >"$SC_LAST" 2>"$SC_LAST.err" ) &
+  local pid=$! waited=0 limit="${3:-180}"
+  while [ "$waited" -lt "$limit" ]; do
+    if jq -e "$2" "$SC_LAST" 2>/dev/null | grep -q true; then
+      kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 1; waited=$((waited + 1))
+  done
+  kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 1
+}
+
+# sc_denies [LOG...] : how many tool calls nsit denied in these sessions.
+sc_denies() {
+  local n=0 f
+  for f in "$@"; do
+    n=$((n + $(jq -r 'select(.type == "user") | .message.content[]? | select(.type == "tool_result")
+      | (.content | if type == "array" then map(.text? // "") | join("\n") else tostring end)
+      | select(test("Blocked by project rule"))' "$f" | grep -c 'Blocked by project rule')))
+  done
+  printf '%s\n' "$n"
+}
+
 # sc_tool_calls [LOG] : one line per tool call: <name>\t<command or file_path>
 sc_tool_calls() {
   jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")

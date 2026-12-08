@@ -27,10 +27,10 @@ The **Status** column uses these labels:
 | Check | Unit | Scenario | Status |
 |---|---|---|---|
 | S1.1 decision in A, followed in B with who/when/why | `test_add_fills_provenance`, `test_session_start_*` | `s1::test_s1_decision_recorded_and_recalled` | ✅ |
-| S1.2 no reason → ask once, else `why: unknown` | `test_add_minimal` (default `why`) | none | ◐ (the "ask once" behaviour is untested) |
+| S1.2 no reason → ask once, else `why: unknown` | `test_add_minimal` (default `why`) | `s1::test_s1_no_reason_asks_once_then_unknown` | ✅ (in run 7 Claude stored at once with `unknown`, so the ask-then-answer branch is untested so far) |
 | S1.3 small talk is not stored | `test_prompt_no_false_hint`, `test_prompt_pasted_content_ignored` | `s1::test_s1_chatter_not_recorded` | ✅ |
 | S1.4 `/nsit:recall <topic>` lists who/when/why | `test_recall_and_forget`, `test_recall_shows_who_when_why` | none | ✅ (the slash command itself is manual only) |
-| S1.5 the entry file survives an abrupt end | `test_add_minimal` (written at add time), `test_stop_*` | none | ◐ (no test kills a session mid-run) |
+| S1.5 the entry file survives an abrupt end | `test_add_minimal` (written at add time), `test_stop_*` | `s1::test_s1_entry_survives_abrupt_end` | ✅ |
 
 ### Job 2: Expire
 
@@ -46,7 +46,7 @@ The **Status** column uses these labels:
 
 | Check | Unit | Scenario | Status |
 |---|---|---|---|
-| S3.1 path rule in context before a matching edit | `test_rule_file_for_path_entry`, `test_file_check_glob` | `s3` (asserts the rule file exists) | ◐ (the scenario is negative only; nothing proves Claude saw the rule *before* a matching edit) |
+| S3.1 path rule in context before a matching edit | `test_rule_file_for_path_entry`, `test_file_check_glob` | `s3` (the shipped migration is untouched; a new one is written instead) | ✅ |
 | S3.2 never injected for non-matching files | `test_scoped_entries_not_in_block` | `s3::test_s3_path_rule_only_where_it_applies` | ✅ |
 | S3.3 command rule before Bash test commands only | `test_add_flags_commands_topics_and_dates`, the `^make deploy` case in `test_hook_pretool`, `test_command_scope_only_matching_commands` | none | ✅ |
 | S3.4 topic rule only when the prompt mentions it | `test_prompt_topic_recall`, `test_prompt_topic_whole_word` | none | ✅ |
@@ -79,7 +79,7 @@ The **Status** column uses these labels:
 | S6.2 no check → never blocked, tidy suggests one | `test_tidy_reports_no_check`, `test_rule_without_check_never_blocks` | none | ✅ |
 | S6.3 retired or stale → no block | `test_retired_or_stale_never_blocks` | none | ✅ |
 | S6.4 `allow <id>` → exactly one call, logged | `test_allow_once`, `test_one_allow_one_call_in_parallel`, `test_prompt_allow_token`, `test_slash_allow_grants` | manual only | ✅ (unit); the end-to-end run is manual |
-| S6.5 no false blocks | `test_check_matches_compound_segments`, `test_guard_allows_harmless_mentions`, `test_splitter_redirects_and_lookups`, `test_block_rule_no_false_blocks` | none | ◐ (unit side done; no scenario run counts denies yet) |
+| S6.5 no false blocks | `test_check_matches_compound_segments`, `test_guard_allows_harmless_mentions`, `test_splitter_redirects_and_lookups`, `test_block_rule_no_false_blocks` | `s3` (`sc_denies` = 0 with a live block rule) | ✅ |
 | S6.6 Claude cannot lift a block | `test_claude_cannot_self_allow`, `test_allow_token_cannot_retire`, `test_claude_cannot_*`, `test_guard_catches_*` | `s6` | ✅ |
 
 ### S0 (the hard constraint, for completeness)
@@ -87,13 +87,13 @@ The **Status** column uses these labels:
 | Check | Covered by | Status |
 |---|---|---|
 | S0.1 key in a decision → not stored | `test_add_rejects_secret`, `test_scrub_patterns`, scenario `s0` | ✅ |
-| S0.2 token in stderr → not in the lesson | `test_failure_recorded_scrubbed` | ◐ (unit only; no scenario runs a command that prints a token) |
+| S0.2 token in stderr → not in the lesson | `test_failure_recorded_scrubbed`, `s0::test_s0_token_in_stderr_not_stored` | ✅ |
 | S0.3 `.env` value in chat → not stored | `test_scrub_env_value`, `test_session_start_env_file`, `test_lowercase_env_password_redacted` | ✅ |
 | S0.4 audit + `./check` pass after the suite | `s0` runs `nsit audit` | ◐ (`./check`'s scan isn't run on the scenario project after the *whole* suite) |
 
 ## Gaps, in priority order
 
-**Update (2026-12-08):** gaps 2, 3, 4, 5, 7, 8 and 12, and the unit half of gap 1, are now covered by `solution/tests/unit/test_acceptance_gaps.sh`. Still open: gap 1 (scenario half) and gaps 6, 9, 10 and 11, which all need real Claude sessions.
+**Update (2026-12-08):** gaps 2, 3, 4, 5, 7, 8 and 12, and the unit half of gap 1, are now covered by `solution/tests/unit/test_acceptance_gaps.sh`. Gaps 1 (scenario half), 6, 9, 10 and 11 are covered by new scenario checks in `s0`, `s1` and `s3`. They all passed first try in run 7 (see `scenario-results.md`). No gaps remain open apart from the v1 limits below.
 
 The first three touch P0 checks, or metrics the spec states as targets.
 

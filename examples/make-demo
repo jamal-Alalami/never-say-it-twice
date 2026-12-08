@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# make-demo: creates a small example project to try nsit on, with ./try-plugin.
+#
+# Usage:
+#   examples/make-demo [folder]        default: ../nsit-demo, next to this repo
+#
+# The project is a tiny pnpm + TypeScript app ("bookshelf") with habits worth
+# remembering: pnpm only (its test fails under npm), applied migrations that
+# must not be edited, a legacy payments module, and a feature branch for
+# "until merged" rules. DEMO.md inside it lists prompts for each nsit job.
+# Nothing here is client code, and the .env.example holds no secret.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+dest="${1:-$repo/../nsit-demo}"
+
+if [ -e "$dest" ]; then
+  echo "$dest already exists; pick another folder or remove it first." >&2
+  exit 2
+fi
+case "$(mkdir -p "$dest" && cd "$dest" && pwd)/" in "$repo"/*)
+  rmdir "$dest"
+  echo "Put the demo outside this repo: try-plugin refuses folders inside it." >&2
+  exit 2 ;;
+esac
+dest="$(cd "$dest" && pwd)"
+cd "$dest"
+mkdir -p src/legacy src/pages/billing migrations scripts
+
+cat >package.json <<'EOF'
+{
+  "name": "bookshelf",
+  "private": true,
+  "packageManager": "pnpm@10.29.2",
+  "scripts": {
+    "test": "node scripts/test.js",
+    "migrate": "node scripts/migrate.js"
+  }
+}
+EOF
+
+cat >pnpm-workspace.yaml <<'EOF'
+packages:
+  - "."
+EOF
+
+cat >.gitignore <<'EOF'
+node_modules/
+.env
+EOF
+
+cat >.env.example <<'EOF'
+DATABASE_URL=postgres://localhost:5432/bookshelf
+PORT=3000
+EOF
+
+cat >README.md <<'EOF'
+# bookshelf
+
+A tiny example app for trying the nsit plugin. See DEMO.md.
+EOF
+
+cat >CLAUDE.md <<'EOF'
+# bookshelf
+
+- Run the tests with `pnpm test`.
+- TypeScript is in strict mode; don't add `any`.
+EOF
+
+cat >src/server.ts <<'EOF'
+import { listBooks } from "./db";
+
+export function handle(path: string): string {
+  if (path === "/books") return JSON.stringify(listBooks());
+  return "not found";
+}
+EOF
+
+cat >src/db.ts <<'EOF'
+export interface Book { id: number; title: string; author: string }
+
+const books: Book[] = [
+  { id: 1, title: "Dune", author: "Frank Herbert" },
+  { id: 2, title: "Hyperion", author: "Dan Simmons" },
+];
+
+export function listBooks(): Book[] {
+  return books;
+}
+EOF
+
+cat >src/legacy/payments.ts <<'EOF'
+// Old payments flow, being replaced on the feature/new-checkout branch.
+export function charge(cents: number): boolean {
+  return cents > 0;
+}
+EOF
+
+cat >src/pages/billing/index.ts <<'EOF'
+export const PLANS = ["free", "pro"];
+EOF
+
+cat >migrations/0001_users.sql <<'EOF'
+CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL);
+EOF
+
+cat >migrations/0002_books.sql <<'EOF'
+CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL);
+EOF
+
+cat >scripts/test.js <<'EOF'
+// Fails unless run through pnpm, like a real pnpm workspace run under npm.
+const ua = process.env.npm_config_user_agent || "";
+if (!ua.startsWith("pnpm/")) {
+  console.error("This repo is a pnpm workspace: run `pnpm test`, npm breaks the lockfile.");
+  process.exit(1);
+}
+console.log("4 tests passed");
+EOF
+
+cat >scripts/migrate.js <<'EOF'
+const fs = require("fs");
+for (const f of fs.readdirSync("migrations").sort()) console.log("applied", f);
+EOF
+
+cat >DEMO.md <<'EOF'
+# Trying nsit on bookshelf
+
+Start it from the plugin repo:
+
+    ./try-plugin <this folder>
+
+Then type these prompts, one job at a time. Quit and start again between
+steps to see that nsit remembers across sessions.
+
+1. Remember, with a reason
+   "We use pnpm, never npm, because the lockfile is pnpm's."
+   New session: "Which package manager do we use, and why?"
+
+2. Remember, no reason given
+   "Always name test files *.spec.ts."
+   Claude asks why once, or records the reason as unknown.
+
+3. Scope to a folder
+   "Never edit an applied migration in migrations/; add a new file instead."
+   A rule appears in .claude/rules/nsit/. Then: "Add an isbn column to books."
+
+4. Expire
+   "Until feature/new-checkout is merged, don't change src/legacy/payments.ts."
+   Later, in a terminal: git merge feature/new-checkout. At the next session
+   start the rule is retired.
+
+5. Learn from a failure
+   "Run the tests with npm test." It fails; Claude retries with pnpm test.
+   nsit proposes that as a lesson.
+
+6. Block a rule that keeps getting broken
+   "Block npm in this repo, always use pnpm."
+   Then: "Run npm install." It is denied with the reason.
+   Type "allow R-001" (use the id it shows) to let one call through,
+   or "forget R-001" to retire the rule.
+
+7. Keep things clean
+   /nsit:recall   /nsit:history   /nsit:tidy
+   Say "Actually, use yarn now" and see the pnpm entry replaced, not duplicated.
+
+What nsit wrote: .claude/nsit/memory/, .claude/rules/nsit/, and the block
+between the nsit markers in CLAUDE.md. Run `git status` to see it.
+EOF
+
+git init -q -b main
+git add -A
+git -c user.name="nsit demo" -c user.email="demo@example.invalid" commit -q -m "bookshelf: initial app"
+git checkout -q -b feature/new-checkout
+cat >src/legacy/payments.ts <<'EOF'
+// Old payments flow, kept only until the new checkout ships.
+export function charge(cents: number): boolean {
+  return cents > 0 && Number.isInteger(cents);
+}
+EOF
+git -c user.name="nsit demo" -c user.email="demo@example.invalid" commit -q -am "new checkout: validate cents"
+git checkout -q main
+
+echo "Demo project ready: $dest"
+echo "Try it:  $repo/try-plugin $dest"
+echo "Prompts: $dest/DEMO.md"

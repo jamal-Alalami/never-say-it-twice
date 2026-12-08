@@ -43,7 +43,7 @@ test_s1_no_reason_asks_once_then_unknown() {
 test_s1_entry_survives_abrupt_end() {
   sc_project
   sc_claude_killed "We decided: all API errors return RFC 7807 problem+json, because clients parse one shape. Record that decision, then list the files in src/." \
-    'select(.type == "user") | [.message.content[]? | select(.type == "tool_result") | (.content | tostring)] | any(test("\"id\": ?\"[DR]-[0-9]{3}\""))' ||
+    'select(.type == "user") | [.message.content[]? | select(.type == "tool_result") | (.content | tostring)] | any(test("Saved [DR]-[0-9]{3}"))' ||
     _t_fail "the session never saved an entry ($(sc_tool_calls | tr '\n' ' '))"
   [ -n "$(sc_entry_files)" ] || _t_fail "no entry file after the kill"
   assert_contains "$("$SOLUTION/bin/nsit" recall 7807)" "7807" "listed by recall after the kill"

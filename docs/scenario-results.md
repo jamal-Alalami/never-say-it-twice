@@ -34,6 +34,7 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 
 | 7 (s0, s1, s3) | 7 of 7 | The first run with the new checks (S0.2, S1.2, S1.5, S3.1, S6.5). All passed first try. In S1.2, Claude stored the rule at once with `why: unknown` and invited a reason, so it asked zero times. The `sc_continue` branch, where it asks first, was not exercised in this run. |
 | 8 (all) | 12 of 12 | A full suite run after run 7. Every scenario passed first try. In s6 the block fired twice, once in each of the sessions that tried npm. In S1.2, Claude again stored the rule at once with `why: unknown`. |
+| 9 (all, then s1) | 11 of 12, then 4 of 4 | The first run after the human-readable output change. S1.5 failed because the scenario waited for the old JSON reply of `nsit add` (`"id": "D-001"`); Claude had run `nsit add`. The scenario now waits for `Saved D-001`, and the s1 rerun passed. The new `nsit ·` notices appeared in the session logs for saved, retired, stale and blocked entries. |
 
 Model behaviour varies between runs. A single green run is evidence, not a guarantee. Run 1 is the honest first-try rate: 7 of 9 (78%).
 

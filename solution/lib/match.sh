@@ -119,13 +119,36 @@ _NSIT_MATCH_JQ='
       elif $e == "block_after" then (.block_after // $block_after)
       elif ($e | test("^block_after_[0-9]+$")) then ($e | ltrimstr("block_after_") | tonumber)
       else null end;
-  ($segs | split("\n") | map(select(length > 0))) as $sg
+  # The files a Bash segment writes: redirect targets, the files of sed -i /
+  # perl -i / tee / mv / rm / touch / truncate, the destination of cp /
+  # install / ln, and git rm / mv / checkout / restore. Paths are made
+  # relative to the project root; after a leading `cd DIR &&` a relative
+  # path is also tried as DIR/path. Reading a file is never a write.
+  def unq: gsub("^[\"\\x27]+|[\"\\x27]+$"; "");
+  def norm: unq | ltrimstr($root + "/") | gsub("/\\./"; "/") | sub("^\\./"; "") | sub("/+$"; "");
+  def args: .[1:] | map(select(startswith("-") | not));
+  def wtargets: . as $s | [splits("\\s+")] | map(select(length > 0)) as $w
+    | (($w[0] // "") | sub(".*/"; "")) as $c
+    | ([$s | scan(">>?\\s*([^\\s;&|<>]+)") | .[0]]
+       + (if ($c | IN("sed", "gsed", "perl")) and any($w[1:][]; test("^-[a-zA-Z]*i")) then ($w | args)
+          elif ($c | IN("tee", "mv", "rm", "touch", "truncate", "unlink")) then ($w | args)
+          elif ($c | IN("cp", "install", "ln")) then [$w[-1]]
+          elif $c == "git" and (($w[1] // "") | IN("rm", "mv", "checkout", "restore")) then ($w[1:] | args)
+          else [] end))
+    | map(norm);
+  (($raw | capture("^\\s*cd\\s+(?<d>[^\\s;&|]+)\\s*(&&|;)") | .d | norm) // "") as $cdir
+  | ($segs | split("\n") | map(select(length > 0))) as $sg
   | ($allowed | split("\n")) as $al | ($shown | split("\n")) as $sh
   | (if $file then [$subj] else $sg end) as $targets
+  | [$sg[] | wtargets[] | ., (select($cdir != "" and (startswith("/") | not)) | "\($cdir)/\(.)" | norm)] as $written
   | [.[] | select(.status == "live")] as $live
-  | [$live[] | select(.check != null and (tools | index([$tool])) != null)
-      | select((.check.pattern != null and (.check.pattern as $p | any($targets[]; re($p))))
-               or ($file and any((.check.path_re // [])[]; . as $p | $subj | re($p))))] as $hits
+  | [$live[] | select(.check != null)
+      | select(((tools | index([$tool])) != null
+                and ((.check.pattern != null and (.check.pattern as $p | any($targets[]; re($p))))
+                     or ($file and any((.check.path_re // [])[]; . as $p | $subj | re($p)))))
+               # A freeze on files also covers Bash writing into them.
+               or ($tool == "Bash" and any(tools[]; IN("Edit", "Write", "MultiEdit", "NotebookEdit"))
+                   and any((.check.path_re // [])[]; . as $p | any($written[]; re($p)))))] as $hits
   | [$hits[] | . + {enforced: (threshold as $t | $t != null and (.violations // 0) >= $t)}] as $hits
   | {deny: [$hits[] | select(.enforced and (.id | IN($al[]) | not))],
      allowed: [$hits[] | select(.enforced and (.id | IN($al[])))],

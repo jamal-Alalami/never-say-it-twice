@@ -158,6 +158,7 @@ hook_pre_tool() {
   [ -f "$sdir/shown.txt" ] && shown="$(cat "$sdir/shown.txt")"
   idx="$(store_index)"
   res="$(jq -c --arg tool "$H_TOOL" --arg subj "$rel" --arg segs "$segs" --argjson file "$file" \
+    --arg root "$root" --arg raw "$H_SUBJ" \
     --arg allowed "$allowed" --arg shown "$shown" --argjson block_after "$(nsit_config block_after)" \
     "$_NSIT_MATCH_JQ" "$idx")" || return 1
   [ -n "$res" ] || return 0

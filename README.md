@@ -163,6 +163,8 @@ When a call breaks an enforced rule, the `PreToolUse` hook denies it, and Claude
 - **`allow R-001`** at the start of a line in your message (or `/nsit:allow R-001`) lets exactly one matching call run, even if Claude makes several at once. "Don't allow R-001", the deny text pasted back, or "allow R-001" written in a file Claude reads, grants nothing.
 - **`forget R-001`** (or `/nsit:forget R-001`) lets Claude retire the rule, or replace it with a new rule on the same subject. It lets no call through. Without it, `nsit forget`, `nsit supersede` and a replacing `nsit add` are refused (exit 5), write nothing, and say why.
 
+A rule that freezes files (a check on Edit/Write with `paths`) also denies Bash commands that write into those paths: `sed -i`, `perl -i`, `>` and `>>`, `tee`, `mv`, `rm`, `touch`, `truncate`, the destination of `cp`/`install`/`ln`, and `git rm`/`mv`/`checkout`/`restore`. Reading the files stays allowed.
+
 The hook also denies Write and Edit to nsit's own files, Bash commands that reach into them, and changes to the variables nsit relies on.
 
 Matching sees through common wrappers: `cd x && npm i`, `FOO=1 npm i`, `sudo`, `env`, `command`, `time` or `xargs npm i`, `/usr/local/bin/npm i`, `"npm" i`, `bash -c "npm i"` and `$(npm i)`. It is a guard rail, not a sandbox: a script file that calls npm is not caught. For hard limits, pair it with Claude Code's `permissions.deny`.

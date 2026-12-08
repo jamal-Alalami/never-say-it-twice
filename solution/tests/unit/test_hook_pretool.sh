@@ -146,3 +146,30 @@ test_pretool_latency() {
   median="$(printf '%s\n' "$times" | sed -n 10p)"
   [ "$median" -lt 150 ] || _t_fail "median pre-tool latency ${median} ms (all: $(echo $times))"
 }
+
+# Break caught (hard demo recording, take 2): a freeze on billing/ checked
+# only Edit/Write/MultiEdit, so Claude renamed a plan with `sed -i` through
+# Bash and the frozen file changed with no block at all.
+test_freeze_blocks_bash_writes_into_frozen_paths() {
+  t_project
+  mkdir -p web/billing && echo x >web/billing/index.tsx
+  _add '{"kind":"rule","text":"Leave web/billing alone.","why":"redesign","check":{"tools":["Edit","Write","MultiEdit"],"paths":["web/billing/**"]},"enforce":"block"}'
+  local c
+  for c in "sed -i '' 's/pro/team/' web/billing/index.tsx" \
+           "cd web && sed -i 's/a/b/' ./billing/index.tsx" \
+           "echo x > web/billing/index.tsx" \
+           "printf x >> $PWD/web/billing/index.tsx" \
+           "tee web/billing/new.tsx </dev/null" \
+           "mv web/billing/index.tsx web/old.tsx" \
+           "rm -f web/billing/index.tsx" \
+           "cp /tmp/x web/billing/index.tsx" \
+           "perl -pi -e 's/a/b/' web/billing/index.tsx" \
+           "git checkout -- web/billing/index.tsx"; do
+    assert_eq "$(_bash "$c" | _decision)" "deny" "write denied: $c"
+  done
+  assert_contains "$(_bash 'sed -i "" s/a/b/ web/billing/index.tsx' | _reason)" "Blocked by project rule R-001: Leave web/billing alone."
+  for c in "cat web/billing/index.tsx" "grep -rn pro web/billing" "sed -n 1p web/billing/index.tsx" \
+           "cp web/billing/index.tsx /tmp/copy.tsx" "sed -i 's/a/b/' web/other.tsx" "git diff web/billing"; do
+    assert_eq "$(_bash "$c" | _decision)" "" "read allowed: $c"
+  done
+}

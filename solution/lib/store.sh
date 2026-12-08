@@ -140,10 +140,10 @@ _globs_re() {
 }
 
 # store_add : entry JSON on stdin; prints {id,status,superseded,candidates}.
-# Exits 0, 2 (invalid), 3 (refused: a secret) or 5 (it would replace an
+# Exits 0, 2 (invalid, or an anchor that does not exist), 3 (refused: a secret) or 5 (it would replace an
 # enforced rule the person has not let go).
 store_add() {
-  local in json err paths cpaths res id file root commit author cmp dup old
+  local in json err paths cpaths res id file root commit author cmp dup old missing
   in="$(cat)"
   printf '%s' "$in" | jq -e 'type == "object"' >/dev/null 2>&1 || { echo "nsit: the entry must be a JSON object" >&2; return 2; }
   json="$(printf '%s' "$in" | scrub_json)" || return 2
@@ -153,6 +153,13 @@ store_add() {
     history_append rejected "" "the text was only a secret"
     echo "nsit: refused: the text is a secret, and secrets are never stored" >&2
     return 3
+  fi
+  # An anchor that is already missing would make the entry stale at the
+  # next session start, so it would never be shown or enforced.
+  missing="$(anchors_missing "$(printf '%s' "$json" | jq -c '.anchors // []')")"
+  if [ "$missing" != "[]" ]; then
+    echo "nsit: anchor not found now: $(printf '%s' "$missing" | jq -r 'join(", ")'). An anchor must exist when the entry is added (a path from the project root, or sym:<text> that is in the code); drop it or use one that exists" >&2
+    return 2
   fi
   root="$(nsit_root)"
   commit="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || true)"

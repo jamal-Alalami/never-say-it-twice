@@ -74,9 +74,11 @@ _hook_read() {
     IFS= read -r -d '' H_TOOL; IFS= read -r -d '' H_SID
     IFS= read -r -d '' H_SUBJ; IFS= read -r -d '' H_PROMPT
     IFS= read -r -d '' H_ERROR; IFS= read -r -d '' H_STOP_ACTIVE
+    IFS= read -r -d '' H_ASKED
   } < <(printf '%s' "$in" | jq -j '(.tool_name // ""), "\u0000", (.session_id // ""), "\u0000",
       (.tool_input.command // .tool_input.file_path // ""), "\u0000", (.prompt // ""), "\u0000",
-      (.error // "" | tostring), "\u0000", (.stop_hook_active // false | tostring), "\u0000"')
+      (.error // "" | tostring), "\u0000", (.stop_hook_active // false | tostring), "\u0000",
+      (.last_assistant_message // "" | test("\\?[*_`)]*(\\s|$)") | tostring), "\u0000"')
 }
 
 _deny() {
@@ -218,7 +220,8 @@ hook_prompt() {
     def esc: gsub("(?<c>[.*+?^${}()|\\[\\]\\\\/])"; "\\\(.c)");
     gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content>"; "") as $p
     | ($shown | split("\n")) as $sh
-    | {decision: ($p | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
+    # Questions ("which package manager do we use?") state no decision.
+    | {decision: ([$p | scan("[^.!?\\n]+[.!?]*") | select(test("\\?\\s*$") | not)] | join(" ") | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
        grants: [$p | split("\n")[] | capture("^\\s*((ok|okay|yes|sure|fine)[,.!]?\\s+)?(/nsit:)?(?<verb>allow|forget)\\s+(?<id>[DRLF]-[0-9]{3})\\b"; "i")
                 | {verb: (.verb | ascii_downcase), id: (.id | ascii_upcase)}] | unique,
        topics: [($idx[0] // [])[] | select(.status == "live" and ((.scope.topics // []) | length > 0))
@@ -290,7 +293,8 @@ hook_post_tool() {
   f="$sdir/failures.jsonl"
   segs="$(cmd_segments "$H_SUBJ")"
   first="$(printf '%s\n' "$segs" | head -1)"
-  if printf '%s' "$first" | grep -qE '^([^ ]*/)?nsit add( |$)'; then
+  # Any segment counts: Claude often writes `ls -d dir && nsit add ...`.
+  if printf '%s\n' "$segs" | grep -qE '^([^ ]*/)?nsit add( |$)'; then
     _pending_set "$sdir" '.decision = 0 | .lesson = 0 | del(.fix)'
     [ -f "$f" ] && jq -c '.resolved = true' "$f" >"$f.$$" && mv "$f.$$" "$f"
     return 0
@@ -328,6 +332,9 @@ hook_stop() {
   [ "$H_STOP_ACTIVE" = true ] && return 0
   sdir="$(nsit_session_dir "${H_SID:-none}")"
   [ -f "$sdir/pending.json" ] || return 0
+  # Claude ended by asking the person (the reason, or whether to keep a
+  # lesson): wait for their answer instead of forcing a record now.
+  [ "$H_ASKED" = true ] && return 0
   p="$(cat "$sdir/pending.json")"
   [ "$(printf '%s' "$p" | jq -r '((.decision == 1) or (.lesson == 1)) and (.nudged // 0) == 0')" = true ] || return 0
   _pending_set "$sdir" '.nudged = 1'

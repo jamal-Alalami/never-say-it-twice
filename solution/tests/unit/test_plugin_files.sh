@@ -27,6 +27,7 @@ test_skill_examples_are_valid_add_commands() {
   t_project
   local ex="$SOLUTION/skills/remember/references/examples.md" n=0 block rc
   assert_file "$ex"
+  mkdir -p src/pages/billing && touch vitest.config.ts # the examples' anchors
   while IFS= read -r -d $'\x1e' block; do
     case "$block" in "nsit add "*) ;; *) continue ;; esac
     n=$((n + 1))

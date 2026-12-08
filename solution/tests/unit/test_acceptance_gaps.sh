@@ -51,7 +51,9 @@ test_tidy_lists_duplicates_stale_and_unused() {
   t_project
   _add '{"kind":"rule","text":"Run the linter before every commit"}'
   _add '{"kind":"rule","text":"Run the linter before each commit to main"}'
+  mkdir config && echo a >config/app.yml
   _add '{"kind":"fact","text":"Settings live in config/app.yml","anchors":["config/app.yml"]}'
+  rm config/app.yml
   _plant F-002-old.md '{"id":"F-002","kind":"fact","status":"live","why":"w","said_by":"user","at":"2020-01-01T00:00:00Z","expires":{"kind":"manual"}}' 'The API lives in api/.'
   nsit check >/dev/null
   local t

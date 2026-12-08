@@ -13,7 +13,7 @@ These are the fields of an nsit entry. Pass them to `nsit add` as flags (below).
 | `scope.commands` | regexes | Matched against each command in a Bash call (`cd x && npm i` is checked as `npm i`). Shown once per session. |
 | `scope.topics` | words | Matched against the person's message as whole words, case-insensitively. |
 | `expires` | object | See below. Defaults to `{"kind": "manual"}`. |
-| `anchors` | strings | Paths from the project root, or `sym:<text>`, which is searched for in the code. If an anchor is missing, the entry is marked stale. |
+| `anchors` | strings | Paths from the project root, or `sym:<text>`, which is searched for in the code. Each must exist when the entry is added, or `nsit add` refuses it (exit 2). If one goes missing later, the entry is marked stale. |
 | `check` | object | See below. Required for any `enforce` other than `remind`. |
 | `enforce` | `remind` \| `block_after` \| `block_after_N` \| `block` | See below. |
 | `block_after` | number | Optional threshold for `enforce: "block_after"`. The default comes from config (2). |

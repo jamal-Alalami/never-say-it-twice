@@ -36,7 +36,7 @@ Read `references/fields.md` before filling `scope`, `expires` or `check`. In sho
   - `topics`: task words;
   - empty for project-wide knowledge.
 - **expires**: map "until X merges", "for now", "until <date>" and "once Y exists" to a condition kind. Use `{"kind": "manual"}` when nothing ends it.
-- **anchors**: the paths, or `sym:<name>` symbols, that the entry refers to. If they disappear, the entry is flagged stale.
+- **anchors**: the paths, or `sym:<name>` symbols, that the entry refers to. They must exist now (`nsit add` refuses a missing one, exit 2); if they disappear later, the entry is flagged stale. Leave anchors out rather than guess one.
 - **check** and **enforce**:
   - "never" or "don't ever" about something testable → a `check` plus `"enforce": "block"`;
   - a habit worth correcting → `"enforce": "block_after"`;

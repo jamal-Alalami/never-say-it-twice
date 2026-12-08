@@ -18,7 +18,9 @@ test_session_start_fresh_project_noop() {
 test_session_start_reports_retired_and_stale() {
   t_project
   _add '{"kind":"rule","text":"Freeze deploys","expires":{"kind":"until_date","date":"2000-01-01"}}'
+  mkdir config && echo a >config/app.yml
   _add '{"kind":"rule","text":"Edit config/app.yml by hand","anchors":["config/app.yml"]}'
+  rm config/app.yml
   local out
   out="$(hook_in SessionStart | nsit hook session-start)"
   assert_hook_json "$out" SessionStart

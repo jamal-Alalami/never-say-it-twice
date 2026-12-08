@@ -148,6 +148,7 @@ test_recall_and_forget() {
 # brace-free way to add an entry.
 test_add_with_flags() {
   t_project
+  mkdir migrations
   nsit add --kind rule --subject migrations --text 'Never edit a shipped migration; say "add one".' \
     --why "replayed in prod" --path 'migrations/**' --check-tool Edit --check-tool MultiEdit \
     --check-path 'migrations/**' --alternative "a new migration" --enforce block \

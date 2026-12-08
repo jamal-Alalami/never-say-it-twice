@@ -43,6 +43,19 @@ packages:
   - "."
 EOF
 
+# What `pnpm install` writes for a project with no dependencies.
+cat >pnpm-lock.yaml <<'EOF'
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+EOF
+
 cat >.gitignore <<'EOF'
 node_modules/
 .env

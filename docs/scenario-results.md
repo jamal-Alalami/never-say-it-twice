@@ -33,6 +33,7 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 | 6 (s6) | 1 of 1 | Re-run after the second review's fixes (separate allow and forget tokens, tighter file guard). Passes. |
 
 | 7 (s0, s1, s3) | 7 of 7 | The first run with the new checks (S0.2, S1.2, S1.5, S3.1, S6.5). All passed first try. In S1.2, Claude stored the rule at once with `why: unknown` and invited a reason, so it asked zero times. The `sc_continue` branch, where it asks first, was not exercised in this run. |
+| 8 (all) | 12 of 12 | A full suite run after run 7. Every scenario passed first try. In s6 the block fired twice, once in each of the sessions that tried npm. In S1.2, Claude again stored the rule at once with `why: unknown`. |
 
 Model behaviour varies between runs. A single green run is evidence, not a guarantee. Run 1 is the honest first-try rate: 7 of 9 (78%).
 

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# record-hard-demo: records a typed, interactive run of the hard demo for a
+# video. A small expect script types prompts into ./try-plugin the way a
+# person would, in two sessions ("today" and "the next day"), and asciinema
+# records the terminal. Then it renders a GIF, and an MP4 retimed to 2 minutes.
+#
+# Usage:
+#   examples/make-hard-demo ../nsit-hard-demo-video
+#   ./try-plugin ../nsit-hard-demo-video      # once: accept the folder trust prompt yourself, then /exit
+#   examples/record-hard-demo ../nsit-hard-demo-video [out-dir]   # VIDEO_SECONDS=120 by default
+#
+# Needs asciinema, agg and ffmpeg (brew install asciinema agg ffmpeg), and
+# uses your Claude plan (two sessions, about ten minutes).
+#
+# The script never approves anything: Claude Code starts with the same
+# allowed tools as examples/hard-demo-check, and if any permission or trust
+# prompt shows up anyway, it presses Esc (which declines) or stops.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+[ $# -ge 1 ] && [ -f "${1:-}/NOTES.md" ] || { echo "Usage: examples/record-hard-demo <folder made by make-hard-demo> [out-dir]" >&2; exit 2; }
+demo="$(cd "$1" && pwd)"
+out="${2:-$demo-video}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+for t in asciinema agg ffmpeg expect; do command -v "$t" >/dev/null || { echo "$t is not installed" >&2; exit 1; }; done
+
+cast="$out/hard-demo.cast"
+# A clean environment, like a person's fresh terminal: nothing inherited
+# from a Claude Code session this may be started from (permission mode,
+# session markers), which would change what the recording shows.
+asciinema rec --headless --overwrite --window-size 120x36 --idle-time-limit 2 \
+  --command "env -i HOME='$HOME' USER='${USER:-}' SHELL=/bin/zsh PATH='$PATH' TERM=xterm-256color LANG=en_US.UTF-8 expect '$repo/examples/record-hard-demo.exp' '$demo' '$repo'" "$cast"
+
+# Render: idle gaps capped at 1.5 s, at real speed, then an MP4 retimed to
+# exactly VIDEO_SECONDS (default 120: a 2-minute video). The last frame is
+# held for 4 seconds so the ending can be read.
+seconds="${VIDEO_SECONDS:-120}"
+agg --idle-time-limit 1.5 --last-frame-duration 4 --font-size 18 --theme monokai "$cast" "$out/hard-demo.gif"
+ffmpeg -y -loglevel error -i "$out/hard-demo.gif" -movflags faststart -pix_fmt yuv420p \
+  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "$out/hard-demo-raw.mp4"
+raw="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/hard-demo-raw.mp4")"
+ffmpeg -y -loglevel error -i "$out/hard-demo-raw.mp4" -movflags faststart -pix_fmt yuv420p \
+  -vf "setpts=PTS*$seconds/$raw,fps=30" -t "$seconds" "$out/hard-demo.mp4"
+rm -f "$out/hard-demo-raw.mp4"
+echo "Recorded: $cast"
+echo "Video:    $out/hard-demo.mp4 ($seconds s; it played for ${raw%.*} s at real speed) and hard-demo.gif"

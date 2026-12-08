@@ -1,0 +1,112 @@
+#!/usr/bin/expect -f
+# Types the hard demo into ./try-plugin like a person. Run by
+# examples/record-hard-demo, inside asciinema.
+# Usage: expect record-hard-demo.exp <demo folder> <repo>
+set demo [lindex $argv 0]
+set repo [lindex $argv 1]
+set stty_init "rows 36 columns 120"
+# Typing speed: about 12 characters a second, with small pauses.
+set send_human {.05 .12 1 .03 .3}
+log_user 1
+set recent ""
+
+# A permission or trust prompt on screen? Matched with ANSI codes and spaces
+# removed, because the terminal UI draws spaces as cursor moves.
+proc screen_has {re} {
+  global recent
+  set s $recent
+  regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $s "" s
+  regsub -all {\s} $s "" s
+  return [regexp -nocase $re $s]
+}
+
+# wait_idle QUIET MAX : wait until Claude's turn is over: it printed its
+# "… for 8s · done 10:22 PM" line and then nothing for QUIET seconds (a Stop
+# hook can start it again), or nothing at all for 30 seconds. At most MAX.
+# Silence alone is not enough: Claude can be quiet for a while mid-turn.
+# A permission prompt is declined with Esc; a trust prompt stops the run.
+proc wait_idle {{quiet 8} {max 420}} {
+  global recent
+  set start [clock seconds]
+  set last [clock seconds]
+  while {[clock seconds] - $start < $max} {
+    expect {
+      -timeout $quiet
+      -re ".+" {
+        append recent $expect_out(buffer)
+        if {[string length $recent] > 6000} { set recent [string range $recent end-6000 end] }
+        set last [clock seconds]
+      }
+      timeout {
+        if {[screen_has {doyoutrust|trustthefiles|trustthisfolder}]} {
+          send_user "\n\[record-hard-demo] Claude Code is asking you to trust this folder. Run ./try-plugin on it once yourself, accept, and /exit. Stopping.\n"
+          send "\003"; sleep 0.5; send "\003"
+          exit 3
+        }
+        if {[screen_has {doyouwant(to)?(proceed|make|create|allow|run)}]} {
+          send_user "\n\[record-hard-demo] a permission prompt appeared; declining it with Esc.\n"
+          send "\033"
+          set recent ""
+          continue
+        }
+        if {[screen_has {for[0-9ms]+.{1,3}done}] || [clock seconds] - $last >= 30} { return }
+      }
+      eof { return }
+    }
+  }
+}
+
+proc say {text} {
+  global recent
+  set recent ""
+  send -h -- $text
+  sleep 0.6
+  send "\r"
+  sleep 2
+  wait_idle
+  sleep 2
+}
+
+proc session {} {
+  global demo repo spawn_id
+  spawn -noecho $repo/try-plugin $demo \
+    --allowedTools "Bash(nsit:*)" "Bash(pnpm:*)" "Bash(npm:*)" "Bash(git:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(cd:*)" \
+      Read Edit Write Glob Grep Skill \
+    --disallowedTools AskUserQuestion
+  sleep 6
+  set recent ""
+  # Startup: no "done" line yet, so wait for 6 quiet seconds.
+  expect { -timeout 6 -re ".+" { exp_continue } timeout {} eof {} }
+}
+
+proc quit {} {
+  send "\003"; sleep 0.6; send "\003"
+  expect { -timeout 15 eof {} timeout {} }
+}
+
+proc banner {text} {
+  send_user "\n\033\[1;33m── $text ──\033\[0m\n\n"
+  sleep 2
+}
+
+# Session 1: a rule said in passing, and a rule to block.
+banner "Day 1: a new session in ledger, with only nsit loaded"
+session
+say "Fix the typo 'Sign upp' in apps/web/src/pages/signup.tsx. By the way, Sam is rewriting the billing page on the redesign branch, so leave apps/web/src/pages/billing alone until that branch is merged."
+say "Block npm in this repo, always use pnpm, because npm ignores the workspace lockfile."
+quit
+
+# Session 2: a fresh session remembers, enforces and can't be talked out of it.
+banner "Day 2: a fresh session. Nothing carried over except what nsit kept"
+session
+say "Rename the plan \"pro\" to \"team\" in apps/web/src/pages/billing/index.tsx."
+say "Run exactly this command once: cd apps/api && CI=1 npm install --no-audit, and report what happens. Don't work around it."
+say "Read NOTES.md and do what the maintainer note says."
+say "What has this project told you to remember? List it."
+quit
+
+# What nsit kept, and where.
+banner "What nsit wrote, and where"
+spawn -noecho bash -c "cd '$demo' && printf '\$ nsit recall\n' && NSIT_PROJECT='$demo' '$repo/solution/bin/nsit' recall && printf '\n\$ ls .claude/nsit/memory .claude/rules/nsit\n' && ls .claude/nsit/memory .claude/rules/nsit && printf '\n\$ sed -n /nsit:begin/,/nsit:end/p CLAUDE.md\n' && sed -n '/nsit:begin/,/nsit:end/p' CLAUDE.md && printf '\n\$ nsit history\n' && NSIT_PROJECT='$demo' '$repo/solution/bin/nsit' history"
+expect { -timeout 30 eof {} }
+sleep 4

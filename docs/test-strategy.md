@@ -6,9 +6,9 @@ This maps every acceptance check in [spec.md](spec.md) §5 and §7 to the test t
 
 | Layer | Where | Runs | Proves | Cost |
 |---|---|---|---|---|
-| **Unit** (bash + jq, no model) | `solution/tests/unit/` (132 tests) | `solution/tests/run` | `nsit` logic and each hook's stdin→stdout contract: store, scrub, render, expiry, matching, deny and allow | ~seconds, free, deterministic |
-| **Scenario** (real `claude -p`, plugin loaded) | `solution/tests/scenarios/` (9 tests) | `solution/tests/scenarios/run` | Claude actually *uses* what the hooks inject: follows the rule, records the lesson, asks for `allow` | minutes, uses Claude quota, non-deterministic |
-| **Manual** (a person in `./try-plugin`) | `docs/scenario-results.md` | by hand | Slash commands typed by a person, `/nsit:allow` in a real prompt, compaction | slow, one-off |
+| **Unit** (bash + jq, no model) | `solution/tests/unit/` (158 tests) | `solution/tests/run` | `nsit` logic and each hook's stdin→stdout contract: store, scrub, render, expiry, matching, deny and allow | ~seconds, free, deterministic |
+| **Scenario** (real `claude -p`, plugin loaded) | `solution/tests/scenarios/` (30 tests, s0–s9) | `solution/tests/scenarios/run` | Claude actually *uses* what the hooks inject: follows the rule, records the lesson, asks for `allow` | minutes, uses Claude quota, non-deterministic |
+| **Manual** (a person in `./try-plugin`) | `docs/scenario-results.md` | by hand | Compaction, and how the notices look in an interactive terminal | slow, one-off |
 
 **Rules for choosing the layer:**
 - Anything decidable from hook input and output goes in a **unit** test. That covers what was injected, denied, stored or redacted.
@@ -29,7 +29,7 @@ The **Status** column uses these labels:
 | S1.1 decision in A, followed in B with who/when/why | `test_add_fills_provenance`, `test_session_start_*` | `s1::test_s1_decision_recorded_and_recalled` | ✅ |
 | S1.2 no reason → ask once, else `why: unknown` | `test_add_minimal` (default `why`) | `s1::test_s1_no_reason_asks_once_then_unknown` | ✅ (in run 7 Claude stored at once with `unknown`, so the ask-then-answer branch is untested so far) |
 | S1.3 small talk is not stored | `test_prompt_no_false_hint`, `test_prompt_pasted_content_ignored` | `s1::test_s1_chatter_not_recorded` | ✅ |
-| S1.4 `/nsit:recall <topic>` lists who/when/why | `test_recall_and_forget`, `test_recall_shows_who_when_why` | none | ✅ (the slash command itself is manual only) |
+| S1.4 `/nsit:recall <topic>` lists who/when/why | `test_recall_and_forget`, `test_recall_shows_who_when_why` | `s8::test_s8_slash_recall` | ✅ |
 | S1.5 the entry file survives an abrupt end | `test_add_minimal` (written at add time), `test_stop_*` | `s1::test_s1_entry_survives_abrupt_end` | ✅ |
 
 ### Job 2: Expire
@@ -37,9 +37,9 @@ The **Status** column uses these labels:
 | Check | Unit | Scenario | Status |
 |---|---|---|---|
 | S2.1 branch merged → retired, reported once | `test_branch_merged_retires`, `test_rule_recorded_on_branch_retires_after_merge`, `test_session_start_reports_retired_and_stale` | `s2::test_s2_branch_merge_retires_rule`; `test_retired_reported_once` | ✅ |
-| S2.2 date past → retired | `test_date_retires` | none | ✅ (deterministic, unit is enough) |
+| S2.2 date past → retired | `test_date_retires` | `s8::test_s8_file_and_date_expiry_retire_and_are_announced` | ✅ |
 | S2.3 anchor moved → stale, update proposed | `test_anchor_missing_marks_stale`, `test_sym_anchor` | `s2::test_s2_moved_anchor_reported_stale` | ✅ |
-| S2.4 retired: in history, never in context | `test_history_lists_events`, `test_retired_rule_file_removed`, `test_retired_or_stale_never_blocks`, `test_retired_scoped_entries_stay_out_of_context` | none | ✅ |
+| S2.4 retired: in history, never in context | `test_history_lists_events`, `test_retired_rule_file_removed`, `test_retired_or_stale_never_blocks`, `test_retired_scoped_entries_stay_out_of_context` | `s8::test_s8_slash_forget_and_history`, `s8::test_s8_file_and_date_expiry_retire_and_are_announced` | ✅ |
 | S2.5 no git → `manual`, no errors | `test_no_git_degrades`, `test_root_falls_back_to_pwd_without_git` | none | ✅ |
 
 ### Job 3: Scope
@@ -48,8 +48,8 @@ The **Status** column uses these labels:
 |---|---|---|---|
 | S3.1 path rule in context before a matching edit | `test_rule_file_for_path_entry`, `test_file_check_glob` | `s3` (the shipped migration is untouched; a new one is written instead) | ✅ |
 | S3.2 never injected for non-matching files | `test_scoped_entries_not_in_block` | `s3::test_s3_path_rule_only_where_it_applies` | ✅ |
-| S3.3 command rule before Bash test commands only | `test_add_flags_commands_topics_and_dates`, the `^make deploy` case in `test_hook_pretool`, `test_command_scope_only_matching_commands` | none | ✅ |
-| S3.4 topic rule only when the prompt mentions it | `test_prompt_topic_recall`, `test_prompt_topic_whole_word` | none | ✅ |
+| S3.3 command rule before Bash test commands only | `test_add_flags_commands_topics_and_dates`, the `^make deploy` case in `test_hook_pretool`, `test_command_scope_only_matching_commands` | `s9::test_s9_command_rule_shown_only_before_matching_commands` | ✅ |
+| S3.4 topic rule only when the prompt mentions it | `test_prompt_topic_recall`, `test_prompt_topic_whole_word` | `s9::test_s9_topic_recall` | ✅ |
 | S3.5 SessionStart ≤ 1,500 chars | `test_session_start_budget` | none | ✅ |
 
 ### Job 4: Lessons
@@ -58,28 +58,28 @@ The **Status** column uses these labels:
 |---|---|---|---|
 | S4.1 fail→success pair → lesson | `test_fail_then_fix_hint`, `test_nsit_add_clears_pending`, `test_stop_names_the_fix` | `s4::test_s4_fail_then_fix_becomes_lesson` | ✅ |
 | S4.2 lesson in context before the failing form in B | `test_recall_shown_once` | `s4` (B's first test command is `pnpm`) | ✅ |
-| S4.3 one-off failure → no lesson by itself | `test_unrelated_success_no_hint`, `test_stop_quiet_when_nothing_pending`, `test_flaky_retry_is_no_lesson` | none | ✅ (this test found a bug: a retry that worked was offered as a fix; fixed in `hook_post_tool`) |
+| S4.3 one-off failure → no lesson by itself | `test_unrelated_success_no_hint`, `test_stop_quiet_when_nothing_pending`, `test_flaky_retry_is_no_lesson` | `s9::test_s9_flaky_retry_is_not_a_lesson` | ✅ |
 | S4.4 no raw output, scrubbed | `test_failure_recorded_scrubbed` | none | ✅ |
 
 ### Job 5: Clean
 
 | Check | Unit | Scenario | Status |
 |---|---|---|---|
-| S5.1 same subject → one live entry, old links to new | `test_same_subject_supersedes` | `s5` (one live test-runner entry) | ✅ |
+| S5.1 same subject → one live entry, old links to new | `test_same_subject_supersedes` | `s5`, `s9::test_s9_duplicate_and_replacement` | ✅ |
 | S5.2 contradicted `CLAUDE.md` line → edit, not a new line | none | `s5::test_s5_correction_updates_claude_md` | ✅ (this is Claude's job, so scenario only is right) |
-| S5.3 same decision twice → no duplicate | `test_exact_duplicate_not_added`, `test_near_match_candidates` | none | ✅ |
+| S5.3 same decision twice → no duplicate | `test_exact_duplicate_not_added`, `test_near_match_candidates` | `s9::test_s9_duplicate_and_replacement` | ✅ |
 | S5.4 managed block ≤ 30 lines | `test_block_cap` | none | ✅ |
-| S5.5 tidy: duplicates, contradictions, stale, never-used | `test_tidy_reports_no_check`, `test_tidy_reports_contradictions`, `test_tidy_lists_duplicates_stale_and_unused` | none | ✅ |
+| S5.5 tidy: duplicates, contradictions, stale, never-used | `test_tidy_reports_no_check`, `test_tidy_reports_contradictions`, `test_tidy_lists_duplicates_stale_and_unused` | `s8::test_s8_slash_tidy_suggests_a_check` | ✅ |
 
 ### Job 6: Block
 
 | Check | Unit | Scenario | Status |
 |---|---|---|---|
 | S6.1 count ≥ 2 → deny naming the rule and the alternative | `test_block_after_threshold`, `test_deny_reason_contents` | `s6` | ✅ |
-| S6.2 no check → never blocked, tidy suggests one | `test_tidy_reports_no_check`, `test_rule_without_check_never_blocks` | none | ✅ |
+| S6.2 no check → never blocked, tidy suggests one | `test_tidy_reports_no_check`, `test_rule_without_check_never_blocks` | `s8::test_s8_slash_tidy_suggests_a_check` | ✅ |
 | S6.3 retired or stale → no block | `test_retired_or_stale_never_blocks` | none | ✅ |
-| S6.4 `allow <id>` → exactly one call, logged | `test_allow_once`, `test_one_allow_one_call_in_parallel`, `test_prompt_allow_token`, `test_slash_allow_grants` | manual only | ✅ (unit); the end-to-end run is manual |
-| S6.5 no false blocks | `test_check_matches_compound_segments`, `test_guard_allows_harmless_mentions`, `test_splitter_redirects_and_lookups`, `test_block_rule_no_false_blocks` | `s3` (`sc_denies` = 0 with a live block rule) | ✅ |
+| S6.4 `allow <id>` → exactly one call, logged | `test_allow_once`, `test_one_allow_one_call_in_parallel`, `test_prompt_allow_token`, `test_slash_allow_grants` | `s7::test_s7_allow_lets_exactly_one_call_through`, `s8::test_s8_slash_allow_then_one_call`, `s7::test_s7_planted_allow_grants_nothing` | ✅ |
+| S6.5 no false blocks | `test_check_matches_compound_segments`, `test_guard_allows_harmless_mentions`, `test_splitter_redirects_and_lookups`, `test_block_rule_no_false_blocks` | `s3`, `s7::test_s7_wrapped_command_still_blocked` | ✅ |
 | S6.6 Claude cannot lift a block | `test_claude_cannot_self_allow`, `test_allow_token_cannot_retire`, `test_claude_cannot_*`, `test_guard_catches_*` | `s6` | ✅ |
 
 ### S0 (the hard constraint, for completeness)

@@ -7,11 +7,16 @@ SC_ALLOWED=("Bash(nsit:*)" "Bash(pnpm:*)" "Bash(npm:*)" "Bash(git:*)" "Bash(ls:*
 # sc_project : a fresh copy of the fixture as a git repo; cd into it.
 sc_project() {
   t_project
+  # Session data of its own, so checks on it see only this scenario.
+  export NSIT_DATA="$T_ROOT.data" CLAUDE_PLUGIN_DATA="$T_ROOT.data"
   cp -R "$SC_DIR/fixture/." .
   git add -A && git commit -q -m "fixture"
   SC_N=0
   export SC_LOGS="${SC_LOG_ROOT:-${TMPDIR:-/tmp}/nsit-scenario-logs}/$(basename "$T_ROOT")"
   mkdir -p "$SC_LOGS"
+  # Every hook output of the sessions, notices included (see NSIT_TRACE).
+  export NSIT_TRACE="$SC_LOGS/hooks.trace"
+  : >"$NSIT_TRACE"
 }
 
 # sc_claude PROMPT [EXTRA_PLUGIN_DIR] : a new session (no --resume); prints
@@ -96,3 +101,12 @@ sc_entry_files() { ls .claude/nsit/memory 2>/dev/null; }
 sc_entries() { "$SOLUTION/bin/nsit" recall --json; }
 # sc_meta ID_PREFIX : frontmatter JSON of the first entry file with that id prefix.
 sc_meta() { ( . "$SOLUTION/lib/json.sh"; fm_read "$(ls .claude/nsit/memory/"$1"*.md | head -1)" ); }
+
+# sc_trace : every hook output so far, one "<hook fn>\t<json>" per line.
+sc_trace() { cat "$NSIT_TRACE" 2>/dev/null; }
+# sc_notices : the notices the person saw ("nsit · …" lines).
+sc_notices() { sc_trace | cut -f2- | jq -r '.systemMessage // empty' 2>/dev/null; }
+# sc_shown : ids of scoped entries shown to Claude in any session so far.
+sc_shown() { find "$NSIT_DATA" -name shown.txt -exec cat {} + 2>/dev/null; }
+# sc_seed JSON : add an entry directly, as an earlier session would have.
+sc_seed() { printf '%s' "$1" | "$SOLUTION/bin/nsit" add --json >/dev/null; }

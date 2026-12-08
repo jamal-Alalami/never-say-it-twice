@@ -66,6 +66,8 @@ examples/make-demo ../nsit-demo
 
 `DEMO.md` in that project lists one prompt per job. For a harder case, run `examples/make-hard-demo` to create a project with traps: your own `CLAUDE.md` line saying the opposite, a planted "allow" in a file, a renamed config file and a branch. Then `examples/hard-demo-check` runs 10 cases against it as real Claude sessions and checks each result. That takes about 20 to 30 minutes of your Claude usage.
 
+To watch it, `examples/record-hard-demo` types the hard demo into an interactive session and renders a 2-minute video. `examples/record-scenarios` records the full end-to-end suite (S0–S9, 30 scenarios, about 45 real sessions in roughly 5 minutes) as a 2-minute video. Both need `brew install asciinema agg ffmpeg`.
+
 ## What it writes, and where
 
 ```

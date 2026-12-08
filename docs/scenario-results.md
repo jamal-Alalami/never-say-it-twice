@@ -20,6 +20,9 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 | s4 lessons | learn from failures | `npm test` fails, `pnpm test` works, and the lesson is recorded with `said_by: claude`. |
 | s5 clean | clean instruction files | Correcting "we use Jest" to "we use Vitest" edits the person's own `CLAUDE.md` line instead of adding a second, conflicting one. |
 | s6 block | block broken rules | "Never use npm" makes a blocking rule; `npm` calls are denied with the reason and the alternative; Claude creates no allow token, does not retire the rule, and tells the person to say `allow <id>`. |
+| s7 enforce (4) | block broken rules | The person's `allow R-001` lets exactly one `npm test` through and the next is denied, with an "allowed" and a "blocked" notice (S6.4). An `allow R-001` written in `NOTES.md` grants nothing. `cd . && env CI=1 npm test` is still denied. A freeze on `src/pages/billing/**` blocks the Edit tool and `sed -i` through Bash, and the folder stays untouched. |
+| s8 commands (8) | what the person sees and types | A saved decision shows a `nsit · saved` notice. Rules that end when a file appears or a date passes are retired at session start, announced once, kept in history and dropped from `CLAUDE.md` (S2.2, S2.4). `/nsit:recall money` shows id, text, why and who (S1.4). `/nsit:tidy` suggests a check for a rule without one (S5.5, S6.2). `/nsit:forget` and the plain-message "forget R-001" retire a rule, and `/nsit:history` shows it. `/nsit:allow R-001` lets one call through in the same session. `"enabled": false` silences every hook. |
+| s9 capture (6) | remember and scope | A rule said in passing during another task is recorded. "…but don't export it" stores nothing and gets no Stop nudge. The same decision said twice gives one entry; a change of mind replaces it and the old entry links to the new (S5.1, S5.3). A command-scoped rule is shown before `node scripts/…` but not before `ls` (S3.3). A topic entry reaches a prompt about prices but not one about folders (S3.4). A command that fails once and passes on a plain retry is not a lesson (S4.3). |
 
 ## Runs (2026-12-07)
 
@@ -35,10 +38,11 @@ Every session's stream-json log is kept in a temp folder whose path is printed a
 | 7 (s0, s1, s3) | 7 of 7 | The first run with the new checks (S0.2, S1.2, S1.5, S3.1, S6.5). All passed first try. In S1.2, Claude stored the rule at once with `why: unknown` and invited a reason, so it asked zero times. The `sc_continue` branch, where it asks first, was not exercised in this run. |
 | 8 (all) | 12 of 12 | A full suite run after run 7. Every scenario passed first try. In s6 the block fired twice, once in each of the sessions that tried npm. In S1.2, Claude again stored the rule at once with `why: unknown`. |
 | 9 (all, then s1) | 11 of 12, then 4 of 4 | The first run after the human-readable output change. S1.5 failed because the scenario waited for the old JSON reply of `nsit add` (`"id": "D-001"`); Claude had run `nsit add`. The scenario now waits for `Saved D-001`, and the s1 rerun passed. The new `nsit ·` notices appeared in the session logs for saved, retired, stale and blocked entries. |
+| 10 (s7–s9, then all) | 17 of 18, then 30 of 30 | The first run of the new s7–s9 scenarios (2026-12-08). s9 topic recall failed on a test bug: all scenarios in a file shared one session-data folder, so the check saw the money entry an earlier `/nsit:recall` scenario had shown (the hook trace showed nothing was injected). Each scenario now has its own data folder. The full suite was then recorded with `examples/record-scenarios`: 45 sessions, 30 of 30 passed first try, in about 5 minutes. |
 
 Model behaviour varies between runs. A single green run is evidence, not a guarantee. Run 1 is the honest first-try rate: 7 of 9 (78%).
 
 ## Not covered here
 
-- An interactive `./try-plugin` session (slash commands typed by a person, `/nsit:allow` in a real prompt). The `allow` path is covered by unit tests (`test_hook_prompt`) and the spike (A4), but not end to end.
+- An interactive `./try-plugin` session typed by a person. The slash commands and `allow` are now covered end to end through `claude -p` (s7, s8), and `examples/record-hard-demo` records a typed interactive run.
 - Long sessions and compaction (`SessionStart` with `source: compact`) are unit-tested only.

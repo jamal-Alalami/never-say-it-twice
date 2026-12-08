@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# record-scenarios: records the full end-to-end scenario suite (S0–S9, real
+# `claude -p` sessions; about 5 minutes, as the test files run in parallel)
+# in the terminal, and renders a GIF and an MP4 retimed to VIDEO_SECONDS
+# (default 120). Waiting time between
+# results is cut out, so the video shows each scenario as it passes.
+#
+# Usage: examples/record-scenarios [out-dir] [scenario files...]
+# Needs asciinema, agg and ffmpeg (brew install asciinema agg ffmpeg), and
+# uses your Claude plan (about 50 sessions).
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+out="${1:-$repo/../nsit-scenarios-video}"
+[ $# -gt 0 ] && shift
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+for t in asciinema agg ffmpeg claude; do command -v "$t" >/dev/null || { echo "$t is not installed" >&2; exit 1; }; done
+
+cast="$out/scenarios.cast"
+files=""
+for f in "$@"; do files="$files '$(cd "$(dirname "$f")" && pwd)/$(basename "$f")'"; done
+if [ "${RENDER_ONLY:-}" != 1 ]; then
+  # The script the recording runs: a title, the suite, and a closing line.
+  inner="$out/run-in-recording.sh"
+  cat >"$inner" <<SH
+#!/usr/bin/env bash
+cd '$repo'
+printf '\033[1mnever say it twice: end-to-end scenarios\033[0m\n'
+printf 'Real Claude Code sessions (claude -p) on a fixture project, with only the nsit plugin loaded.\n'
+printf 'S0 secrets · S1 remember · S2 expire · S3 scope · S4 lessons · S5 clean · S6 block\n'
+printf 'S7 allow, planted allows, freezes · S8 notices and slash commands · S9 capture and recall\n\n'
+start=\$(date +%s)
+SC_YES=1 solution/tests/scenarios/run $files
+rc=\$?
+printf '\n\033[1mDone in %s min (exit %s).\033[0m\n' \$(( (\$(date +%s) - start) / 60 )) "\$rc"
+sleep 3
+SH
+  chmod +x "$inner"
+  asciinema rec --headless --overwrite --window-size 110x40 --idle-time-limit 2 \
+    --command "env -i HOME='$HOME' USER='${USER:-}' SHELL=/bin/zsh PATH='$PATH' TERM=xterm-256color LANG=en_US.UTF-8 bash '$inner'" "$cast"
+fi
+
+seconds="${VIDEO_SECONDS:-120}"
+agg --idle-time-limit 2 --last-frame-duration 5 --font-size 18 --theme monokai "$cast" "$out/scenarios.gif"
+ffmpeg -y -loglevel error -i "$out/scenarios.gif" -movflags faststart -pix_fmt yuv420p \
+  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,tpad=stop_mode=clone:stop_duration=5" "$out/scenarios-raw.mp4"
+raw="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/scenarios-raw.mp4")"
+ffmpeg -y -loglevel error -i "$out/scenarios-raw.mp4" -movflags faststart -pix_fmt yuv420p \
+  -vf "setpts=PTS*$seconds/$raw,fps=30" -t "$seconds" "$out/scenarios.mp4"
+rm -f "$out/scenarios-raw.mp4"
+echo "Recorded: $cast"
+echo "Video:    $out/scenarios.mp4 ($seconds s) and scenarios.gif"

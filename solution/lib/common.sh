@@ -104,6 +104,9 @@ nsit_hook_guard() {
     { printf '%s %s exit %s\n' "$(nsit_now)" "$fn" "$rc"; cat "$log.err.$$"; } | scrub_text >>"$log" 2>/dev/null
   fi
   rm -f "$log.err.$$"
+  # NSIT_TRACE=FILE (tests only): keep a copy of every hook output, since
+  # `claude -p` streams only the SessionStart hook's.
+  [ -n "${NSIT_TRACE:-}" ] && [ -n "$out" ] && printf '%s\t%s\n' "$fn" "$out" >>"$NSIT_TRACE" 2>/dev/null
   [ -n "$out" ] && printf '%s\n' "$out"
   exit 0
 }

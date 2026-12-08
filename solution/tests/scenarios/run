@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# End-to-end scenarios S0–S6. Each makes real `claude -p` calls on your
-# account (about 20 in all), so this asks before starting and is not part
+# End-to-end scenarios S0–S9. Each makes real `claude -p` calls on your
+# account (about 50 in all), so this asks before starting and is not part
 # of tests/run. SC_YES=1 skips the question.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 command -v claude >/dev/null || { echo "claude is not installed"; exit 1; }
 if [ "${SC_YES:-}" != 1 ]; then
-  printf 'This runs about 20 real Claude sessions on your account. Continue? [y/N] '
+  printf 'This runs about 50 real Claude sessions on your account. Continue? [y/N] '
   read -r a; case "$a" in y | Y | yes) ;; *) echo "Stopped."; exit 1 ;; esac
 fi
 SC_LOG_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/nsit-scenario-logs.XXXXXX")"

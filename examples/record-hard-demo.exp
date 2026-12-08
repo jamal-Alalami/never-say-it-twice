@@ -21,10 +21,11 @@ proc screen_has {re} {
 }
 
 # wait_idle QUIET MAX : wait until Claude's turn is over: it printed its
-# "… for 8s · done 10:22 PM" line and then nothing for QUIET seconds (a Stop
-# hook can start it again), or nothing at all for 30 seconds. At most MAX.
-# Silence alone is not enough: Claude can be quiet for a while mid-turn.
-# A permission prompt is declined with Esc; a trust prompt stops the run.
+# "… for 8s · done 10:22 PM" line since the prompt was sent and then nothing
+# for QUIET seconds (a Stop hook can start it again), or nothing at all for
+# 30 seconds. At most MAX. Silence alone is not enough: Claude can be quiet
+# for a while mid-turn. A permission prompt is declined with Esc; a trust
+# prompt stops the run.
 proc wait_idle {{quiet 8} {max 420}} {
   global recent
   set start [clock seconds]

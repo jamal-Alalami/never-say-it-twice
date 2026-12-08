@@ -225,7 +225,11 @@ hook_prompt() {
     gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content>"; "") as $p
     | ($shown | split("\n")) as $sh
     # Questions ("which package manager do we use?") state no decision.
-    | {decision: ([$p | scan("[^.!?\\n]+[.!?]*") | select(test("\\?\\s*$") | not)] | join(" ") | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
+    # "Don'"'"'t work around it" / "do not change that file" end a sentence
+    # about the task at hand, not the project, so they are dropped first.
+    | {decision: ([$p | scan("[^.!?\\n]+[.!?]*") | select(test("\\?\\s*$") | not)
+                   | gsub("\\b(don[\\x27’]?t|do not)\\s+(\\w+\\s+){0,3}?(it|them|(this|that)(\\s+\\w+)?)\\s*[.!]*\\s*$"; ""; "i")]
+                  | join(" ") | test("\\b(from now on|always|never|don'"'"'?t|do not|we decided|let'"'"'?s use|we use|stop using|until|because|leave .{1,40} alone|instead of|prefer)\\b"; "i")),
        grants: [$p | split("\n")[] | capture("^\\s*((ok|okay|yes|sure|fine)[,.!]?\\s+)?(/nsit:)?(?<verb>allow|forget)\\s+(?<id>[DRLF]-[0-9]{3})\\b"; "i")
                 | {verb: (.verb | ascii_downcase), id: (.id | ascii_upcase)}] | unique,
        topics: [($idx[0] // [])[] | select(.status == "live" and ((.scope.topics // []) | length > 0))

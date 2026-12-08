@@ -68,6 +68,6 @@ Commits and merges from before the entry was recorded don't count, so a fresh br
 | `remind` | The default. The rule is shown, and nothing is denied. |
 | `block_after` | A habit that keeps slipping. The rule starts as a reminder. Once it has been broken `block_after` times, calls are denied. |
 | `block_after_N` | Like `block_after`, with the threshold in the name: `block_after_3`. |
-| `block` | The person said "never" or "don't ever" about something a check can test. Calls are denied from the first try. |
+| `block` | The person said "never" or "don't ever" about something a check can test, or froze files ("leave X alone", "don't touch X until …"), even in passing. Calls are denied from the first try. |
 
 A denied call shows the rule, the reason and the alternative. Only the person can let a single call through, by saying "allow <id>".

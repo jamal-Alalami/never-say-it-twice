@@ -39,6 +39,7 @@ Read `references/fields.md` before filling `scope`, `expires` or `check`. In sho
 - **anchors**: the paths, or `sym:<name>` symbols, that the entry refers to. They must exist now (`nsit add` refuses a missing one, exit 2); if they disappear later, the entry is flagged stale. Leave anchors out rather than guess one.
 - **check** and **enforce**:
   - "never" or "don't ever" about something testable → a `check` plus `"enforce": "block"`;
+  - a freeze on files ("leave X alone", "don't touch X", "hands off X until …") → a `check` with `tools` Edit, Write and MultiEdit and the frozen `paths`, plus `"enforce": "block"`, even when the person said it in passing. A freeze that only reminds gets broken the first time someone asks for an edit there;
   - a habit worth correcting → `"enforce": "block_after"`;
   - otherwise `"remind"`.
 

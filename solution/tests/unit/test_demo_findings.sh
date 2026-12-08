@@ -55,3 +55,31 @@ test_nsit_add_after_another_command_clears_pending() {
   assert_eq "$(jq -r .decision "$(_sdir)/pending.json")" "0"
   assert_eq "$(_stop '.last_assistant_message = "Saved."')" "" "no nudge"
 }
+
+# Break caught (hard demo recording): "Don't work around it" in a one-time
+# task request was taken as a decision, and the Stop hook showed a
+# "Stop hook error" asking to record it.
+test_task_only_dont_is_not_a_decision() {
+  t_project
+  local p
+  for p in 'Run exactly this command once: cd apps/api && CI=1 npm install --no-audit, and report what happens. Don'"'"'t work around it.' \
+           'Fix the failing test. Do not change that file.' \
+           "Rename it, but don't commit this."; do
+    _prompt "$p" >/dev/null
+    assert_eq "$(jq -r .decision "$(_sdir)/pending.json")" "0" "task only: $p"
+  done
+  for p in "Don't touch the billing page until the redesign merges." \
+           "Don't use npm here, use pnpm." \
+           'Never edit it once a migration has shipped.'; do
+    _prompt "$p" >/dev/null
+    assert_eq "$(jq -r .decision "$(_sdir)/pending.json")" "1" "still a decision: $p"
+  done
+}
+
+# Break caught (hard demo recording): "leave billing alone until redesign
+# merges" was recorded as a reminder, and the next session edited it.
+test_skill_says_freezes_block() {
+  local s="$SOLUTION/skills/remember/SKILL.md"
+  assert_contains "$(cat "$s")" 'a freeze on files ("leave X alone", "don'"'"'t touch X"'
+  assert_contains "$(grep -A1 'a freeze on files' "$s")" '"enforce": "block"'
+}

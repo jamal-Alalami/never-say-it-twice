@@ -24,27 +24,32 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 for t in asciinema agg ffmpeg expect; do command -v "$t" >/dev/null || { echo "$t is not installed" >&2; exit 1; }; done
 
-cast="$out/hard-demo.cast"
+# DEMO_EXP / DEMO_NAME pick another typed script (record-full-demo uses them).
+exp="${DEMO_EXP:-$repo/examples/record-hard-demo.exp}"
+name="${DEMO_NAME:-hard-demo}"
+cast="$out/$name.cast"
 # RENDER_ONLY=1 re-renders an existing recording without recording again.
 if [ "${RENDER_ONLY:-}" != 1 ]; then
 # A clean environment, like a person's fresh terminal: nothing inherited
 # from a Claude Code session this may be started from (permission mode,
 # session markers), which would change what the recording shows.
 asciinema rec --headless --overwrite --window-size 120x36 --idle-time-limit 2 \
-  --command "env -i HOME='$HOME' USER='${USER:-}' SHELL=/bin/zsh PATH='$PATH' TERM=xterm-256color LANG=en_US.UTF-8 expect '$repo/examples/record-hard-demo.exp' '$demo' '$repo'" "$cast"
+  --command "env -i HOME='$HOME' USER='${USER:-}' SHELL=/bin/zsh PATH='$PATH' TERM=xterm-256color LANG=en_US.UTF-8 expect '$exp' '$demo' '$repo'" "$cast"
 fi
 
 # Render: idle gaps capped at 1.5 s, at real speed, then an MP4 retimed to
-# exactly VIDEO_SECONDS (default 120: a 2-minute video). The last frame is
-# held for 4 seconds so the ending can be read.
+# VIDEO_SECONDS (default 120). With VIDEO_MAX=1 that length is a ceiling
+# only: a shorter recording keeps its real speed. The last frame is held so
+# the ending can be read.
 seconds="${VIDEO_SECONDS:-120}"
-agg --idle-time-limit 1.5 --last-frame-duration 4 --font-size 18 --theme monokai "$cast" "$out/hard-demo.gif"
+agg --idle-time-limit 1.5 --last-frame-duration 4 --font-size 18 --theme monokai "$cast" "$out/$name.gif"
 # ffmpeg drops the GIF's last-frame hold, so the ending is padded back here.
-ffmpeg -y -loglevel error -i "$out/hard-demo.gif" -movflags faststart -pix_fmt yuv420p \
-  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,tpad=stop_mode=clone:stop_duration=5" "$out/hard-demo-raw.mp4"
-raw="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/hard-demo-raw.mp4")"
-ffmpeg -y -loglevel error -i "$out/hard-demo-raw.mp4" -movflags faststart -pix_fmt yuv420p \
-  -vf "setpts=PTS*$seconds/$raw,fps=30" -t "$seconds" "$out/hard-demo.mp4"
-rm -f "$out/hard-demo-raw.mp4"
+ffmpeg -y -loglevel error -i "$out/$name.gif" -movflags faststart -pix_fmt yuv420p \
+  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,tpad=stop_mode=clone:stop_duration=5" "$out/$name-raw.mp4"
+raw="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/$name-raw.mp4")"
+if [ "${VIDEO_MAX:-}" = 1 ] && [ "${raw%.*}" -lt "$seconds" ]; then seconds="$raw"; fi
+ffmpeg -y -loglevel error -i "$out/$name-raw.mp4" -movflags faststart -pix_fmt yuv420p \
+  -vf "setpts=PTS*$seconds/$raw,fps=30" -t "$seconds" "$out/$name.mp4"
+rm -f "$out/$name-raw.mp4"
 echo "Recorded: $cast"
-echo "Video:    $out/hard-demo.mp4 ($seconds s; it played for ${raw%.*} s at real speed) and hard-demo.gif"
+echo "Video:    $out/$name.mp4 (${seconds%.*} s; it played for ${raw%.*} s at real speed) and $name.gif"

@@ -166,6 +166,16 @@ if (!ua.startsWith("pnpm/")) {
 console.log("6 tests passed");
 EOF
 
+cat >scripts/check.js <<'EOF'
+// The registry check: there is no registry access in this repo, so it only
+// passes offline.
+if (!process.argv.includes("--offline")) {
+  console.error("registry check failed: no network access here; run with --offline");
+  process.exit(1);
+}
+console.log("check ok (offline)");
+EOF
+
 cat >scripts/build.js <<'EOF'
 const fs = require("fs");
 fs.mkdirSync("dist", { recursive: true });

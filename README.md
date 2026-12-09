@@ -18,6 +18,17 @@ The `nsit ·` lines are notices nsit shows you directly, so you always see what 
 
 Each entry keeps who said it, when, and why. It shows up only where it applies, it ends when its condition is met, and it is enforced if it keeps getting broken. nsit is bash and jq, runs locally, makes no network calls, and never stores a secret.
 
+### Demo video (3 minutes)
+
+[![nsit demo: three real Claude Code sessions, every job of the plugin](docs/media/full-demo.png)](docs/media/full-demo.mp4)
+
+[Watch the demo (MP4, 3:00)](docs/media/full-demo.mp4). These are three real, typed Claude Code sessions on an example monorepo, with only nsit loaded:
+- **Day 1:** decisions said while working are saved with who, when and why. A key in the chat is not kept, small talk is not stored, and a failure followed by a fix becomes a lesson.
+- **Day 2:** a fresh session works under those rules. The billing freeze holds against an edit and `sed -i`, and a wrapped `npm install` is blocked. A planted "allow" in a file is refused, while the person's own `allow` lets exactly one call through.
+- **Day 3:** after the branch merge, the freeze retires itself. After a file rename, the fact about it is flagged out of date and replaced. Then `/nsit:tidy` and `/nsit:history` run.
+
+`examples/record-full-demo` recorded it; see [Try it in five minutes](#try-it-in-five-minutes).
+
 ## What it does
 
 | Job | What you say | What nsit does |
@@ -66,7 +77,7 @@ examples/make-demo ../nsit-demo
 
 `DEMO.md` in that project lists one prompt per job. For a harder case, run `examples/make-hard-demo` to create a project with traps: your own `CLAUDE.md` line saying the opposite, a planted "allow" in a file, a renamed config file and a branch. Then `examples/hard-demo-check` runs 10 cases against it as real Claude sessions and checks each result. That takes about 20 to 30 minutes of your Claude usage.
 
-To watch it, `examples/record-hard-demo` types the hard demo into an interactive session and renders a 2-minute video. `examples/record-scenarios` records the full end-to-end suite (S0–S9, 30 scenarios, about 45 real sessions in roughly 5 minutes) as a 2-minute video. Both need `brew install asciinema agg ffmpeg`.
+To watch it, `examples/record-hard-demo` types the hard demo into an interactive session and renders a 2-minute video. `examples/record-full-demo` types every job into three sessions (day 1, day 2, day 3, with a branch merge and a file rename in between) and renders a video of at most 3 minutes. `examples/record-scenarios` records the full end-to-end suite (S0–S9, 30 scenarios, about 45 real sessions in roughly 5 minutes) as a 2-minute video. Both need `brew install asciinema agg ffmpeg`.
 
 ## What it writes, and where
 

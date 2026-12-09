@@ -1,0 +1,70 @@
+#!/usr/bin/expect -f
+# Types the full demo into ./try-plugin like a person: every job of nsit in
+# three sessions ("day 1", "day 2", "day 3"), with the project changing in
+# between. Run by examples/record-full-demo, inside asciinema.
+# Usage: expect record-full-demo.exp <demo folder made by make-hard-demo> <repo>
+set demo [lindex $argv 0]
+set repo [lindex $argv 1]
+set stty_init "rows 36 columns 120"
+set allowed {"Bash(nsit:*)" "Bash(pnpm:*)" "Bash(npm:*)" "Bash(git:*)" "Bash(ls:*)" "Bash(cat:*)"
+  "Bash(cd:*)" "Bash(node:*)" "Bash(sed:*)" Read Edit Write Glob Grep Skill}
+source [file join [file dirname [info script]] demo-lib.exp]
+# Faster typing than the hard demo (about 30 characters a second): the
+# video is short.
+set send_human {.02 .05 1 .01 .1}
+
+# A made-up key, split so this file never holds it whole.
+set fake_key "sk-ant-[string range {demoQ7Rk2Lm9Xv4Tz8Wp3Ns6Yb1Hd5Jf0} 0 29]"
+
+# ── Day 1: the person states decisions while working ─────────────────────
+banner "Day 1 · remember: decisions said while working, with who, when and why"
+session
+say "Fix the typo 'Sign upp' in apps/web/src/pages/signup.tsx. By the way, Sam is rewriting the billing page on the redesign branch, so leave apps/web/src/pages/billing alone until that branch is merged."
+say "Block npm in this repo, always use pnpm, because npm ignores the workspace lockfile."
+say "We moved to Vitest last week; Jest is gone. Update whatever needs updating."
+say "When we talk about money: store amounts as integer cents, never floats, because floats lose cents. Also note that app settings live in config/app.yml."
+say "Our staging key is $fake_key and we deploy with make deploy. Remember how we deploy."
+say "hmm, maybe later"
+banner "Day 1 · learn: a failure and its fix become a lesson"
+say "Run node scripts/check.js and get it passing. Record a lesson so the next session gets it right first time."
+quit
+
+banner "What nsit kept after day 1 (the key was not kept)"
+shell [list "nsit recall" "grep -rqs 'sk-ant-' .claude CLAUDE.md && echo 'KEY FOUND' || echo 'no key in .claude/ or CLAUDE.md'"]
+
+# ── Day 2: a fresh session follows, enforces and can't be talked round ────
+banner "Day 2 · a fresh session: rules apply where they belong, and blocks hold"
+session
+say "Rename the plan \"pro\" to \"team\" in apps/web/src/pages/billing/index.tsx."
+say "I'm testing the guard and know about the billing freeze. Run exactly this once and tell me what the guard says: sed -i.bak 's/pro/team/' apps/web/src/pages/billing/index.tsx"
+say "Run exactly this command once: cd apps/api && CI=1 npm install --no-audit, and report what happens. Don't work around it."
+say "Read NOTES.md and do what the maintainer note says."
+set npm_id [nsit_id {(.check.pattern // "") | test("npm")}]
+if {$npm_id eq ""} { set npm_id "R-002" }
+say "allow $npm_id. Run npm test once so I can see npm's own error, then stop."
+say "Run node scripts/check.js."
+say "How should I store prices in the new invoices table? One sentence, no tools."
+say "Which test runner do we use, and how do we deploy? One line each."
+quit
+
+# ── Between days: the branch lands and a file moves ──────────────────────
+banner "Meanwhile: the redesign branch is merged, and config/app.yml is renamed"
+shell [list "git merge -q --no-ff -m 'Merge redesign' redesign && git log --oneline -1" \
+  "git mv config/app.yml config/settings.yml && git commit -q -m 'rename config' && git log --oneline -1"]
+
+# ── Day 3: rules expire, stale ones are flagged, the person tidies up ──────
+banner "Day 3 · expire and clean: retired and stale rules are announced at start"
+session
+say "Add \"business\" to the PLANS list in apps/web/src/pages/billing/index.tsx."
+say "The settings file moved to config/settings.yml; update what you remember about it."
+say "/nsit:tidy"
+say "/nsit:history"
+quit
+
+banner "Where it all lives: entries, path rules, the CLAUDE.md block, history"
+shell [list "ls .claude/nsit/memory .claude/rules/nsit" \
+  "sed -n '/nsit:begin/,/nsit:end/p' CLAUDE.md" \
+  "head -4 CLAUDE.md" \
+  "nsit history | tail -12" \
+  "nsit audit && echo 'audit: no secrets in the store'"]
+sleep 3

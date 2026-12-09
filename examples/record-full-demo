@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# record-full-demo: a typed, interactive run of every nsit job in three
+# sessions (day 1, day 2, day 3) on the hard demo project, recorded for a
+# video of at most 3 minutes (VIDEO_SECONDS, default 180).
+#
+# It covers: a decision said in passing, an expiring freeze, a block rule,
+# a CLAUDE.md correction, a topic rule, a fact anchored to a file, a secret
+# that is never stored, small talk that is not stored, a fail-then-fix
+# lesson; then on day 2 the freeze holding against Edit and `sed -i`, a
+# wrapped npm call blocked, a planted "allow" refused, the person's own
+# "allow" letting one call through, the lesson and topic recalled; between
+# days a branch merge and a file rename; on day 3 the retired and stale
+# notices, an update, /nsit:tidy and /nsit:history; and at the end the
+# files nsit wrote and `nsit audit`.
+#
+# Usage:
+#   examples/make-hard-demo ../nsit-full-demo
+#   ./try-plugin ../nsit-full-demo      # once: accept the folder trust prompt yourself, then /exit
+#   examples/record-full-demo ../nsit-full-demo [out-dir]
+#
+# Needs asciinema, agg, ffmpeg and expect, and uses your Claude plan (three
+# sessions, about 20 to 30 minutes). Like record-hard-demo, it never
+# approves a prompt: a permission prompt is declined with Esc, and a trust
+# prompt stops the run.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+DEMO_EXP="$here/record-full-demo.exp" DEMO_NAME=full-demo VIDEO_SECONDS="${VIDEO_SECONDS:-180}" VIDEO_MAX=1 \
+  exec "$here/record-hard-demo" "$@"

@@ -3,7 +3,7 @@
 Status: **v0.3**, reviewed. OQ1, OQ2 and OQ4 were accepted as recommended on 2026-12-07; OQ7 still needs a spike. Owner: the entrant. Deadline: **Wed 9 Dec 2026, 09:00 CET**.
 Design decision record: [ADR-0001: hook-driven memory with a plain-text store in the repo](adr/0001-hook-and-storage-design.md).
 Source of truth for scoring: the challenge `README.md` (the six jobs, the secret rule, the extension ideas).
-v0.2 brings the design in line with the README's "Helpful guides": the Claude Code plugin, hooks and memory docs, and the Proxify Agentic Engineering pages. See §0.
+v0.2 brings the design in line with the README's "Helpful guides": the Claude Code plugin, hooks and memory docs, and the hackathon's Agentic Engineering pages. See §0.
 
 ---
 
@@ -21,7 +21,7 @@ v0.2 brings the design in line with the README's "Helpful guides": the Claude Co
 - The `InstructionsLoaded` hook reports every memory file load (`load_reason: path_glob_match`, …), which is useful for testing Job 3.
 - Memory guidance: keep each `CLAUDE.md` **under 200 lines**. `CLAUDE.md` is advice, not enforcement; anything that must be enforced needs a `PreToolUse` hook.
 
-**From the Proxify Agentic Engineering guide:**
+**From the hackathon's Agentic Engineering guide:**
 - **Distribution:** every instruction lives in **exactly one layer**. That is `CLAUDE.md` for facts needed every session, a skill or `references/` for knowledge about one area, and a hook for anything deterministic. Copies drift and contradict each other. "If removing a line wouldn't cause mistakes, cut it." → Job 5, plus a rule never to inject the same entry through two channels.
 - **`CLAUDE.md`:** about 200 lines at most. Leave out what linters enforce and what changes often. Point to detail with `@imports` rather than inlining it.
 - **Hooks playbook:** there is an enforcement ladder: `CLAUDE.md` suggests, hooks block, permissions remove access. For memory, the pattern is that `PreCompact` saves, `Stop` persists what was learned, and `SessionStart` restores it. **Prefer `Stop` over `UserPromptSubmit` for per-turn learning**, because `UserPromptSubmit` adds latency to every prompt. Block in `PreToolUse`, since `PostToolUse` comes too late. Hooks should be script files, not inline one-liners.

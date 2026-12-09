@@ -23,7 +23,7 @@ We are building a Claude Code plugin that gives Claude a project memory. It is s
   - `${CLAUDE_PLUGIN_DATA}` persists for each machine.
   - `SessionEnd` has a 1.5 s budget.
   - `additionalContext` should be written as plain statements.
-- **Guidance** (Proxify guides):
+- **Guidance** (hackathon guides):
   - Each instruction lives in exactly one layer.
   - Keep `CLAUDE.md` under about 200 lines.
   - Hooks enforce; `CLAUDE.md` only suggests.
